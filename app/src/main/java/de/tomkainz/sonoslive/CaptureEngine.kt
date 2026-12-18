@@ -74,11 +74,23 @@ class CaptureEngine(
     private fun runStandard(projection: MediaProjection) {
         raisePriority()
         try {
-            val config = AudioPlaybackCaptureConfiguration.Builder(projection)
+            val builder = AudioPlaybackCaptureConfiguration.Builder(projection)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                 .addMatchingUsage(AudioAttributes.USAGE_GAME)
                 .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                .build()
+            // Only one app, if the user chose one: its sound must be of these kinds and come from it.
+            val only = AppState.onlyApp.value
+            if (only.isNotEmpty()) {
+                val uid = runCatching { context.packageManager.getApplicationInfo(only, 0).uid }.getOrNull()
+                if (uid != null) {
+                    builder.addMatchingUid(uid)
+                    AppState.log("Standard: only the sound of $only (uid $uid)")
+                } else {
+                    // Removed since it was chosen: better every app than silence.
+                    AppState.log("Standard: $only is not installed any more, taking every app")
+                }
+            }
+            val config = builder.build()
 
             val format = AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)

@@ -348,11 +348,8 @@ class CastDriver(private val speaker: Speaker, private val remembered: Remembere
             framings = CastStatus.framings(speaker.model)
             framingIndex = framings.indexOfFirst { it.name == remembered.get(key) }.coerceAtLeast(0)
         }
-        stream.server.framing = framings[framingIndex]
-        stream.server.contentType = "audio/wav"
-        stream.server.dlna = false
         // Long enough for half a day; a length of its own, unlike UPnP's WAV limit.
-        stream.server.contentLength = TWELVE_HOURS
+        stream.shape(speaker.ip, framings[framingIndex], TWELVE_HOURS, "audio/wav", dlna = false)
         val c = channel?.takeIf { it.alive } ?: CastChannel(speaker.ip, port, ::onStatus).also {
             channel?.close()
             channel = it

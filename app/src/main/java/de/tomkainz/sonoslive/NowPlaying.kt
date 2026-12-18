@@ -27,7 +27,9 @@ data class NowPlayingInfo(
     val art: Bitmap?,
     val playing: Boolean,
     val canPrevious: Boolean,
-    val canNext: Boolean
+    val canNext: Boolean,
+    val album: String? = null,
+    val durationMs: Long = 0
 )
 
 /** Decides which media session is shown. */
@@ -54,6 +56,9 @@ object NowPlaying {
 
     val info = MutableStateFlow<NowPlayingInfo?>(null)
     val enabled = MutableStateFlow(false)
+
+    /** The app whose title is shown, by its package. Null: none is known. */
+    val app = MutableStateFlow<String?>(null)
 
     /** Without access this is all that is known: something is playing, or not. */
     val musicActive = MutableStateFlow(false)
@@ -153,6 +158,7 @@ object NowPlaying {
         )
         val controller = watched.getOrNull(index)
         current = controller
+        app.value = controller?.packageName
         val shown = session()
         if (shown != lastSession) {
             lastSession = shown
@@ -171,9 +177,21 @@ object NowPlaying {
                     ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
                 playing = isPlaying(it),
                 canPrevious = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
-                canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
+                canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
+                album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM),
+                durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0) ?: 0
             )
         }
+    }
+
+    /** Where in the title the app that plays is, in ms. Null if it does not say. */
+    fun positionMs(): Long? {
+        val state = current?.playbackState ?: return null
+        if (state.position < 0 || state.state == PlaybackState.STATE_NONE) return null
+        if (state.state != PlaybackState.STATE_PLAYING) return state.position
+        // It says where it was at one moment, and how fast it has gone on since.
+        val since = android.os.SystemClock.elapsedRealtime() - state.lastPositionUpdateTime
+        return state.position + (since * state.playbackSpeed).toLong()
     }
 
     fun playPause() {

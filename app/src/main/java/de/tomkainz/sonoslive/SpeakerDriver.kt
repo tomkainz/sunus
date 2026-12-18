@@ -26,8 +26,20 @@ sealed interface SpeakerCheck {
 }
 
 /** Where a speaker finds the stream. */
-class StreamEndpoint(val baseUrl: String, val server: LiveStreamServer, val localIp: String) {
+class StreamEndpoint(val baseUrl: String, val server: LiveStreamServer, val localIp: String, val tag: String = "") {
     val url get() = baseUrl + LiveStreamServer.PATH
+
+    /** The same stream under a path of its own, for a speaker that plays along and is held back by [delayMs]. */
+    fun tagged(tag: String, delayMs: Int): StreamEndpoint {
+        server.tagDelays[tag] = delayMs
+        return StreamEndpoint("$baseUrl/o/$tag", server, localIp, tag)
+    }
+
+    /** How the speaker at [ip] wants the endless stream announced. */
+    fun shape(ip: String, framing: StreamFraming, contentLength: Long, contentType: String, dlna: Boolean) {
+        if (tag.isEmpty()) server.shape(ip, framing, contentLength, contentType, dlna)
+        else server.shape(tag, framing, contentLength, contentType, dlna, asDefault = false)
+    }
 }
 
 /** The speaker refused this phone: wrong access setting, or it wants a code. */
@@ -53,18 +65,19 @@ interface SpeakerDriver {
 
 object SpeakerDrivers {
 
-    fun driver(context: Context, speaker: Speaker): SpeakerDriver = when (speaker.protocol) {
+    /** [delayMs] holds this speaker back, to line it up with others that play later. */
+    fun driver(context: Context, speaker: Speaker, delayMs: Int = 0): SpeakerDriver = when (speaker.protocol) {
         SpeakerProtocol.SONOS -> SonosDriver(speaker)
         SpeakerProtocol.UPNP -> UpnpDriver(speaker, Remembered(context))
         SpeakerProtocol.CAST -> CastDriver(speaker, Remembered(context))
-        SpeakerProtocol.AIRPLAY -> de.tomkainz.sonoslive.airplay.AirPlayDriver(speaker)
+        SpeakerProtocol.AIRPLAY -> de.tomkainz.sonoslive.airplay.AirPlayDriver(speaker, delayMs)
     }
 
     fun control(speaker: Speaker): SpeakerControl = when (speaker.protocol) {
         SpeakerProtocol.SONOS -> Sonos(speaker)
         SpeakerProtocol.UPNP -> UpnpControl(speaker)
         SpeakerProtocol.CAST -> CastControl(speaker)
-        SpeakerProtocol.AIRPLAY -> de.tomkainz.sonoslive.airplay.AirPlayControl
+        SpeakerProtocol.AIRPLAY -> de.tomkainz.sonoslive.airplay.AirPlayControl(speaker)
     }
 }
 
@@ -91,10 +104,14 @@ class SonosDriver(private val speaker: Speaker) : SpeakerDriver {
         // In a group, only the coordinator accepts the source.
         val ip = runCatching { Sonos(speaker).coordinatorIp() }.getOrDefault(speaker.ip)
         coordinatorIp = ip
+        // Another speaker's driver may have asked for a different kind of stream.
+        stream.server.plainShape(ip)
         val sonos = Sonos(speaker.copy(ip = ip))
         target = sonos
         AppState.log("Sonos $ip: play ${stream.url}")
         sonos.playStream(stream.url)
+        // Once more: a stop() in the meantime has cleared it, and the next one has to find the speaker.
+        target = sonos
         AppState.log("Sonos $ip: playing")
     }
 
@@ -128,4 +145,47 @@ class SonosDriver(private val speaker: Speaker) : SpeakerDriver {
             sonosPeers.getOrPut(peer) { Ssdp.probe(peer) != null }
 
     private val sonosPeers = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+}
+
+/**
+ * A Sonos room that plays along with another Sonos that has the stream. The system keeps
+ * its own speakers in time with each other, which no second stream could.
+ */
+class SonosMemberDriver(private val speaker: Speaker, private val leader: Speaker) : SpeakerDriver {
+
+    @Volatile
+    private var leaderUdn: String? = null
+
+    /** Only a room this stream put into the group is taken out of it again. */
+    @Volatile
+    private var joined = false
+
+    override fun start(stream: StreamEndpoint) {
+        val rooms = SonosHome(leader.ip).rooms()
+        val lead = rooms.firstOrNull { it.udn == leader.udn }?.coordinator ?: leader.udn
+        leaderUdn = lead
+        if (rooms.firstOrNull { it.udn == speaker.udn }?.coordinator == lead) {
+            AppState.log("Sonos ${speaker.ip}: already plays along with $lead")
+            return
+        }
+        AppState.log("Sonos ${speaker.ip}: joins $lead")
+        SonosHome(speaker.ip).join(lead)
+        joined = true
+    }
+
+    override fun check(stream: StreamEndpoint): SpeakerCheck {
+        val lead = leaderUdn ?: return SpeakerCheck.Fine("")
+        val own = SonosHome(speaker.ip).rooms().firstOrNull { it.udn == speaker.udn } ?: return SpeakerCheck.Fine("")
+        // Taken out of the group from elsewhere: it plays something else now, leave it alone.
+        if (own.coordinator != lead) {
+            joined = false
+            return SpeakerCheck.Left
+        }
+        return SpeakerCheck.Fine("PLAYING")
+    }
+
+    override fun stop() {
+        if (joined) runCatching { SonosHome(speaker.ip).leave() }
+        joined = false
+    }
 }

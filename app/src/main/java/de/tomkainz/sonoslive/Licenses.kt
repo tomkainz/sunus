@@ -1,5 +1,8 @@
 package de.tomkainz.sonoslive
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +41,7 @@ private val LICENSE_FILES = listOf(
     "GNU GPL v3.0" to "GPL-3.0.txt",
     "GNU LGPL v3.0" to "LGPL-3.0.txt",
     "GNU LGPL v2.1" to "LGPL-2.1.txt",
+    "SIL Open Font License 1.1" to "OFL-1.1.txt",
 )
 
 @Composable
@@ -49,7 +53,8 @@ fun LicensesScreen(onClose: () -> Unit) {
     // Back closes the open text first, then the page.
     BackHandler { if (open != null) open = null else onClose() }
 
-    Surface(Modifier.fillMaxSize(), color = c.background) {
+    Box(Modifier.fillMaxSize().holdsFocus().pointerInput(Unit) {}) {
+        Ground(LocalCoverLight.current, moving = false)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .statusBarsPadding().navigationBarsPadding()
@@ -65,10 +70,7 @@ fun LicensesScreen(onClose: () -> Unit) {
                 val notices = stringResource(R.string.licenses_notices)
                 val app = stringResource(R.string.licenses_app)
                 (listOf(notices to "NOTICES.txt", app to "LICENSE.txt") + LICENSE_FILES).forEach { entry ->
-                    Surface(
-                        Modifier.fillMaxWidth().clickable { open = entry },
-                        shape = RoundedCornerShape(20.dp), color = c.surfaceContainer
-                    ) {
+                    GlassCard(Modifier.fillMaxWidth().clip(ROW.here()).clickable { open = entry }, ROW) {
                         Text(entry.first, style = MaterialTheme.typography.titleMedium, color = c.onSurface,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
                     }
@@ -85,7 +87,7 @@ fun LicensesScreen(onClose: () -> Unit) {
                     }.getOrDefault("")
                 }
                 Text(text, style = MaterialTheme.typography.bodySmall, color = c.onSurface,
-                    modifier = Modifier.fillMaxWidth().background(c.surfaceContainer, RoundedCornerShape(14.dp))
+                    modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp))
                         .padding(12.dp))
                 TextButton(onClick = { open = null }, modifier = Modifier.align(Alignment.End)) {
                     Text(stringResource(R.string.close))

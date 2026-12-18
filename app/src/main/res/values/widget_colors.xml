@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The widget: drawn by the home screen, so it cannot take them from the app's theme. -->
+    <color name="widget_bg">#F3F5F7</color>
+    <color name="widget_high">#DDE1E6</color>
+    <color name="widget_ink">#17181A</color>
+    <color name="widget_soft">#505359</color>
+    <color name="widget_on_ink">#FFFFFF</color>
+    <color name="widget_line">#C3C8CE</color>
+</resources>

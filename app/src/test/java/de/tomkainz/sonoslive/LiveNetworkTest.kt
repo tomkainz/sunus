@@ -96,4 +96,98 @@ class LiveNetworkTest {
         // UpnpDescription.fetch leaves Sonos to its own driver, so this only says it will not be taken for a renderer.
         assertTrue(runCatching { control.volume() }.isFailure)
     }
+
+    /** Read-only, like everything here that goes to a real speaker. */
+    @Test
+    fun aRealSonosAnswersWhatTheControlsAskFor() {
+        assumeTrue(sonosIp != null)
+        val home = SonosHome(sonosIp!!)
+        val rooms = home.rooms()
+        println("Rooms: $rooms")
+        assertTrue(rooms.any { it.ip == sonosIp })
+        println("Playing: ${home.playing(null)}")
+        val favorites = home.favorites()
+        println("Favourites: ${favorites.map { "${it.title} (${it.description}, playable ${it.playable})" }}")
+        println("Inputs: ${home.inputs()}, sleep timer: ${home.sleepLeft()}, alarms: ${home.alarms()}")
+        assertNotNull(home.volume())
+    }
+
+    /**
+     * Everything the controls can do, against stand/werkzeuge/fake_sonos.py started with
+     * FAKE_BIND=127.0.0.1,127.0.0.2 FAKE_FIRST_IP=127.0.0.1 FAKE_SECOND_IP=127.0.0.2.
+     */
+    @Test
+    fun theControlsWorkOnTheFakeSystem() {
+        assumeTrue(System.getenv("SUNUS_FAKE_SONOS") != null)
+        val living = SonosHome("127.0.0.1")
+        val kitchen = SonosHome("127.0.0.2")
+        fun room(name: String) = living.rooms().first { it.name == name }
+
+        // Rooms: two, each alone; the bar has a Sub and surrounds, the kitchen a line-in.
+        kitchen.leave()
+        assertEquals(setOf("Wohnzimmer", "Küche"), living.rooms().map { it.name }.toSet())
+        assertTrue(room("Wohnzimmer").hasSub && room("Wohnzimmer").hasSurrounds)
+        assertTrue(room("Küche").leads && !room("Küche").hasSub)
+        assertEquals(setOf(SonosPlaying.Source.TV), living.inputs())
+        assertEquals(setOf(SonosPlaying.Source.LINE_IN), kitchen.inputs())
+
+        // Grouping and each room's own volume.
+        kitchen.join(room("Wohnzimmer").udn)
+        assertEquals(room("Wohnzimmer").udn, room("Küche").coordinator)
+        kitchen.setVolume(31)
+        assertEquals(31, kitchen.volume())
+        assertTrue(living.volume() != 31)
+        kitchen.leave()
+        assertTrue(room("Küche").leads)
+
+        // Favourites: the shortcut cannot be played, the station plays directly, the album through the queue.
+        val favorites = living.favorites()
+        assertEquals(listOf(false, true, true), favorites.map { it.playable })
+        val udn = room("Wohnzimmer").udn
+        living.play(favorites[1], udn)
+        var playing = living.playing(null)
+        assertEquals(SonosPlaying.Source.RADIO, playing.source)
+        assertEquals("Bilderbuch - Maschin" to "FM4", playing.title to playing.artist)
+        assertTrue(playing.playing)
+        living.pause()
+        assertTrue(!living.playing(null).playing)
+        living.play(favorites[2], udn)
+        playing = living.playing(null)
+        assertEquals(SonosPlaying.Source.MUSIC, playing.source)
+        assertEquals("Maschin" to "Bilderbuch", playing.title to playing.artist)
+        living.next()
+        living.previous()
+
+        // Inputs.
+        living.playTv(udn)
+        assertEquals(SonosPlaying.Source.TV, living.playing(null).source)
+        kitchen.playLineIn(room("Küche").udn)
+        assertEquals(SonosPlaying.Source.LINE_IN, kitchen.playing(null).source)
+
+        // Sleep timer.
+        living.setSleep(30 * 60)
+        assertTrue(living.sleepLeft()!! in 1790..1800)
+        living.setSleep(null)
+        assertEquals(null, living.sleepLeft())
+
+        // Alarms: create, change, delete.
+        living.alarms().forEach { living.deleteAlarm(it.id) }
+        val id = living.createAlarm(SonosAlarm.new(udn, 6, 45, "WEEKDAYS", 18))
+        var alarm = living.alarms().single()
+        assertEquals(id, alarm.id)
+        assertEquals(listOf("06:45:00", "WEEKDAYS", udn, SonosAlarm.CHIME), listOf(alarm.time, alarm.recurrence, alarm.roomUdn, alarm.programUri))
+        assertTrue(alarm.enabled && alarm.volume == 18)
+        living.updateAlarm(alarm.copy(enabled = false, time = "07:00:00"))
+        alarm = living.alarms().single()
+        assertTrue(!alarm.enabled && alarm.time == "07:00:00")
+        living.deleteAlarm(id)
+        assertTrue(living.alarms().isEmpty())
+
+        // Sub and surrounds, where there are some.
+        living.setLevel(SonosCenter.SUB, 7)
+        assertEquals(7, living.level(SonosCenter.SUB))
+        living.setLevel(SonosCenter.SURROUND, -20)
+        assertEquals(-15, living.level(SonosCenter.SURROUND))
+        assertEquals(null, kitchen.level(SonosCenter.SUB))
+    }
 }

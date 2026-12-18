@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.min
@@ -80,12 +81,13 @@ private val PRESETS = listOf(
  * it shows a one-line summary.
  */
 @Composable
-internal fun EqCard(eq: Eq) {
+internal fun EqCard(eq: Eq, levels: Map<String, Int> = emptyMap()) {
     val c = MaterialTheme.colorScheme
-    var open by rememberSaveable { mutableStateOf(false) }
+    val startOpen = LocalCardsOpen.current
+    var open by rememberSaveable { mutableStateOf(startOpen) }
     val preset = PRESETS.firstOrNull { it.bass == eq.bass && it.treble == eq.treble }
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
-    Surface(Modifier.fillMaxWidth().animateContentSize(), shape = ROW, color = c.surfaceContainer) {
+    GlassCard(Modifier.fillMaxWidth().animateContentSize(), ROW) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -94,7 +96,7 @@ internal fun EqCard(eq: Eq) {
                 EqGlyph()
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.eq_title), style = MaterialTheme.typography.titleMedium,
+                    Text(stringResource(R.string.speaker_eq_title), style = MaterialTheme.typography.titleMedium,
                         color = c.onSurface)
                     Text(eqSummary(eq, preset), style = MaterialTheme.typography.labelSmall,
                         color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -113,6 +115,15 @@ internal fun EqCard(eq: Eq) {
                     Spacer(Modifier.height(12.dp))
                     EqSlider(stringResource(R.string.eq_bass), eq.bass) { AppState.setEq(eq.copy(bass = it)) }
                     EqSlider(stringResource(R.string.eq_treble), eq.treble) { AppState.setEq(eq.copy(treble = it)) }
+                    // Only where a Sub or surround speakers belong to the room.
+                    levels[SonosCenter.SUB]?.let { level ->
+                        EqSlider(stringResource(R.string.eq_sub), level, max = 15) { SonosCenter.setLevel(SonosCenter.SUB, it) }
+                    }
+                    levels[SonosCenter.SURROUND]?.let { level ->
+                        EqSlider(stringResource(R.string.eq_surround), level, max = 15) {
+                            SonosCenter.setLevel(SonosCenter.SURROUND, it)
+                        }
+                    }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp), color = c.outlineVariant)
                     SwitchRow(stringResource(R.string.eq_loudness), stringResource(R.string.eq_loudness_hint),
                         eq.loudness) { AppState.setEq(eq.copy(loudness = it)) }
@@ -152,18 +163,18 @@ private fun signed(v: Int): String = when {
 }
 
 @Composable
-private fun Chip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun Chip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Box(
         modifier
-            .height(36.dp)
-            .clip(CircleShape)
-            .background(if (selected) c.primary else c.secondaryContainer)
+            .height(40.dp)
+            .glass(CircleShape, lit = selected)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(text, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-            color = if (selected) c.onPrimary else c.onSecondaryContainer)
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) LocalGlass.current.onLit else c.onSurface)
     }
 }
 
@@ -191,12 +202,12 @@ internal fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: 
 }
 
 @Composable
-private fun EqSlider(label: String, value: Int, onChange: (Int) -> Unit) {
+private fun EqSlider(label: String, value: Int, max: Int = 10, onChange: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant,
             modifier = Modifier.width(56.dp))
-        CenterSlider(value, label, onChange, Modifier.weight(1f))
+        CenterSlider(value, label, max, onChange, Modifier.weight(1f))
         Text(signed(value), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR),
             color = if (value == 0) c.onSurfaceVariant else c.primary,
             modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
@@ -209,15 +220,15 @@ internal const val TABULAR = "tnum"
 /** Space left and right of the track, so the thumb fits at the ends. */
 private val SLIDER_EDGE = 12.dp
 
-private fun stepAt(x: Float, width: Float, edge: Float): Int =
-    ((x - edge) / (width - 2 * edge) * 20f - 10f).roundToInt().coerceIn(-10, 10)
+private fun stepAt(x: Float, width: Float, edge: Float, max: Int): Int =
+    ((x - edge) / (width - 2 * edge) * 2 * max - max).roundToInt().coerceIn(-max, max)
 
 /**
- * Slider from -10 to +10 that fills from the middle, so raised and lowered
+ * Slider from -[max] to +[max] that fills from the middle, so raised and lowered
  * values are told apart at a glance. One haptic tick per step.
  */
 @Composable
-private fun CenterSlider(value: Int, label: String, onChange: (Int) -> Unit, modifier: Modifier) {
+private fun CenterSlider(value: Int, label: String, max: Int, onChange: (Int) -> Unit, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val current by rememberUpdatedState(value)
@@ -231,22 +242,22 @@ private fun CenterSlider(value: Int, label: String, onChange: (Int) -> Unit, mod
     Canvas(
         modifier
             .height(40.dp)
-            .pointerInput(Unit) {
+            .pointerInput(max) {
                 val edge = SLIDER_EDGE.toPx()
-                detectTapGestures { set(stepAt(it.x, size.width.toFloat(), edge)) }
+                detectTapGestures { set(stepAt(it.x, size.width.toFloat(), edge, max)) }
             }
-            .pointerInput(Unit) {
+            .pointerInput(max) {
                 val edge = SLIDER_EDGE.toPx()
-                detectHorizontalDragGestures(onDragStart = { set(stepAt(it.x, size.width.toFloat(), edge)) }) { change, _ ->
+                detectHorizontalDragGestures(onDragStart = { set(stepAt(it.x, size.width.toFloat(), edge, max)) }) { change, _ ->
                     change.consume()
-                    set(stepAt(change.position.x, size.width.toFloat(), edge))
+                    set(stepAt(change.position.x, size.width.toFloat(), edge, max))
                 }
             }
             .semantics {
                 contentDescription = label
                 stateDescription = signed(value)
-                progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), -10f..10f, 19)
-                setProgress { set(it.roundToInt().coerceIn(-10, 10)); true }
+                progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), -max.toFloat()..max.toFloat(), 2 * max - 1)
+                setProgress { set(it.roundToInt().coerceIn(-max, max)); true }
             }
     ) {
         val edge = SLIDER_EDGE.toPx()
@@ -255,12 +266,12 @@ private fun CenterSlider(value: Int, label: String, onChange: (Int) -> Unit, mod
         val left = edge
         val right = size.width - edge
         val mid = (left + right) / 2
-        val x = left + (shown + 10f) / 20f * (right - left)
+        val x = left + (shown + max) / (2f * max) * (right - left)
 
         val track = Path().apply {
             addRoundRect(RoundRect(left, top, right, top + trackH, CornerRadius(trackH / 2)))
         }
-        drawPath(track, c.secondaryContainer)
+        drawPath(track, c.surfaceContainerHighest)
         clipPath(track) {
             drawRect(c.primary, topLeft = Offset(min(mid, x), top), size = Size(abs(x - mid), trackH))
         }

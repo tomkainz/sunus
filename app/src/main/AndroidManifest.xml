@@ -13,6 +13,11 @@
 
     <!-- Standard mode: capture other apps' audio via AudioPlaybackCapture -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Only for the built-in player: the list of the music on the phone. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -20,6 +25,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The system check offers to take the app out of Android's battery optimisation: with it, streams stall while the screen is off. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- The app grants this to itself once through its ADB shell. With it, the
          app turns "Wireless debugging" back on after a reboot or Wi-Fi change,
@@ -28,14 +35,35 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Phones and TVs alike: neither a touch screen nor a microphone nor a TV is a must. -->
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+
     <!-- Only to check whether the "Wireless debugging" tile exists. -->
     <queries>
         <package android:name="com.android.settings" />
+        <!-- The start page opens the music apps, and lists what can be opened to choose from. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- An announcement can be typed: Android's speech output reads it. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
         android:name=".App"
         android:allowBackup="false"
+        android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
@@ -46,12 +74,16 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/Theme.SonosLive.Start">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- Google TV lists only apps that say so. -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 
@@ -73,9 +105,45 @@
                 <action android:name="de.tomkainz.sonoslive.action.START" />
                 <action android:name="de.tomkainz.sonoslive.action.STOP" />
                 <action android:name="de.tomkainz.sonoslive.action.SELECT_SPEAKER" />
+                <action android:name="de.tomkainz.sonoslive.action.SCENE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- What the widget and the scenes start; for this app alone. -->
+        <activity
+            android:name=".ActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <receiver
+            android:name=".SunusWidget"
+            android:exported="false"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- The stream on and off from the quick settings. -->
+        <service
+            android:name=".LiveTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_logo"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
 
         <!-- Needed only to read media sessions for "Now playing". -->
         <service

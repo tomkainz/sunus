@@ -171,6 +171,7 @@ object Diagnose {
         appendLine("Android:     ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Device:      ${Build.MANUFACTURER} ${Build.MODEL}")
         appendLine("Mode:        ${AppState.mode.value}")
+        appendLine("Reserve:     ${AppState.reserveMs.value} ms")
         appendLine("ADB paired:  ${AppState.adbPaired.value}")
         appendLine("Speaker:     $speaker")
         appendLine("Phone IP:    ${Net.localIp(context) ?: "none"}")
@@ -224,6 +225,7 @@ object Diagnose {
         appendLine("Music active:  ${audio.isMusicActive}")
         appendLine("Now playing:   access ${NowPlaying.enabled.value}, session ${NowPlaying.session()}")
         appendLine("ADB connected: ${AdbManager.isConnected(context)}")
+        appendLine("Look:          ${AppState.skin.value}, ${AppState.look.value}")
     }
 
     /** Without READ_LOGS, Android shows an app only its own lines, also from earlier runs. */

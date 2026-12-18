@@ -18,7 +18,13 @@ import java.util.concurrent.locks.LockSupport
  * the time information the speaker needs to play them at the right moment. Resends what
  * got lost for as long as the speaker's latency leaves room for it.
  */
-class AirPlayStreamer(private val host: String) : AudioSink {
+class AirPlayStreamer(
+    private val host: String,
+    /** When the stream's frame 0 went out. Every AirPlay speaker of a stream is given the same. */
+    private val epochNanos: Long = System.nanoTime(),
+    /** Holds this speaker back, to line it up with speakers of another make. */
+    private val delayMs: Int = 0
+) : AudioSink {
 
     private val control = bindNear(6001)
     private val timing = bindNear(6011)
@@ -50,14 +56,41 @@ class AirPlayStreamer(private val host: String) : AudioSink {
     val firstSequence = sequence
     val firstTimestamp = head
 
-    /** Which moment belongs to which sample. Worked out from it, so that the two always agree. */
-    private class Anchor(val ntp: Long, val timestamp: Long)
+    /**
+     * Which moment belongs to which sample. Worked out from it, so that the two always agree.
+     * [due] is the stream's frame that belongs to [timestamp] when speakers play in step.
+     */
+    private class Anchor(val ntp: Long, val timestamp: Long, val due: Long)
 
     @Volatile
-    private var anchor = Anchor(0, 0)
+    private var anchor = Anchor(0, 0, 0)
+
+    private fun anchorNow(timestamp: Long): Anchor {
+        val nanos = System.nanoTime()
+        return Anchor(NtpClock.at(nanos) + ntpSpan(delayMs), timestamp, dueAt(nanos, epochNanos))
+    }
+
+    /**
+     * With a second AirPlay speaker in the stream, each one sends the stream's frames at
+     * the moments they belong to, counted from the stream's start, instead of whatever its
+     * own buffer happens to hold. The speakers then play the same sample at the same time.
+     */
+    @Volatile
+    private var aligned = false
+
+    /** The stream's frame, at this rate, that the first sample written to the ring was. */
+    private var base = -1L
+    private var written = 0L
+    private var filling = true
+    @Volatile
+    private var skips = 0L
 
     @Volatile
     private var running = false
+
+    @Volatile
+    private var stopped = false
+    private var timingStarted = false
     private val threads = mutableListOf<Thread>()
 
     // For the log.
@@ -92,7 +125,7 @@ class AirPlayStreamer(private val host: String) : AudioSink {
         "${t.state} at " + t.stackTrace.take(8).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
     } ?: "no thread"
 
-    override fun write(pcm: ByteArray) {
+    override fun write(pcm: ByteArray, firstFrame: Long) {
         // Chunks are whole frames; split anything larger than the buffers here.
         var at = 0
         while (at < pcm.size) {
@@ -103,21 +136,29 @@ class AirPlayStreamer(private val host: String) : AudioSink {
                 i += 2
             }
             val n = resampler.process(incoming, bytes / 2, resampled)
-            ring.write(resampled, n)
+            synchronized(ring) {
+                if (base < 0) base = resampledIndex(firstFrame + at / 4)
+                ring.write(resampled, n)
+                written += n / 2
+            }
             at += bytes
         }
     }
 
     override fun stats(): String = "AirPlay $host: $packets packets, ${ring.frames() * 1000 / RATE} ms ready, " +
         "$resendAsked resend request(s), $resent resent, $underruns underrun(s), $trims trim(s), " +
-        "$timingAnswered time request(s), $socketsReplaced socket(s) replaced, last packet $silentForMs ms ago"
+        "$timingAnswered time request(s), $socketsReplaced socket(s) replaced, last packet $silentForMs ms ago" +
+        (if (aligned) ", in step with the other AirPlay speakers, $skips skip(s)" else "")
 
     fun start(session: AirPlaySession) {
+        if (stopped) return
         running = true
-        anchor = Anchor(NtpClock.now(), head)
+        anchor = anchorNow(head)
+        live += this
+        if (live.size > 1) live.forEach { it.aligned = true }
         destination = InetSocketAddress(host, session.dataPort)
         synchronized(audioLock) { audio = openAudio() }
-        thread("airplay-timing") { timingLoop() }
+        answerTime()
         thread("airplay-control") { controlLoop() }
         thread("airplay-sync") { syncLoop(session) }
         lastSent = System.nanoTime()
@@ -125,8 +166,22 @@ class AirPlayStreamer(private val host: String) : AudioSink {
         sender = threads.last()
     }
 
+    /**
+     * Begins to answer the speaker's questions about the time. To be called before the
+     * handshake: a Sonos asks while it is still being set up and only then answers itself
+     * (found by remco1271, pull request 3 on GitHub).
+     */
+    @Synchronized
+    fun answerTime() {
+        if (timingStarted || stopped) return
+        timingStarted = true
+        thread("airplay-timing") { timingLoop() }
+    }
+
     fun stop() {
+        stopped = true
         running = false
+        live -= this
         runCatching { control.close() }
         runCatching { timing.close() }
         synchronized(audioLock) {
@@ -148,23 +203,9 @@ class AirPlayStreamer(private val host: String) : AudioSink {
         val interval = Alac.FRAMES * 1_000_000_000L / RATE
         var nonce = 0L
         var next = System.nanoTime()
-        var filling = true
         var first = true
         while (running) {
-            // Waits for a bit of a reserve, playing silence, so that short gaps in capture stay inaudible.
-            if (filling && ring.frames() >= PREBUFFER_FRAMES) filling = false
-            if (filling || !ring.read(frames, Alac.FRAMES)) {
-                if (!filling) {
-                    filling = true
-                    underruns++
-                }
-                frames.fill(0)
-            }
-            // The phone's clock and capture's clock differ a little; this catches up over hours.
-            if (ring.frames() > TRIM_ABOVE_FRAMES) {
-                ring.trimTo(PREBUFFER_FRAMES)
-                trims++
-            }
+            if (!(if (aligned) readInStep(frames) else readFree(frames))) frames.fill(0)
             Alac.encode(frames, 0, alac)
             val packet = rtp(first, sequence, head, ssrc, alac, cipher, nonce++)
             first = false
@@ -182,10 +223,57 @@ class AirPlayStreamer(private val host: String) : AudioSink {
                 // and from here on this sample goes with this moment.
                 wait < -MAX_BEHIND_NANOS -> {
                     next = System.nanoTime()
-                    anchor = Anchor(NtpClock.now(), head)
+                    anchor = anchorNow(head)
                 }
             }
         }
+    }
+
+    /** Alone: whatever has come in, after a bit of a reserve. False means silence is due. */
+    private fun readFree(out: ShortArray): Boolean {
+        // Waits for a bit of a reserve, playing silence, so that short gaps in capture stay inaudible.
+        if (filling && ring.frames() >= PREBUFFER_FRAMES) filling = false
+        val got = !filling && ring.read(out, Alac.FRAMES)
+        if (!got && !filling) {
+            filling = true
+            underruns++
+        }
+        // The phone's clock and capture's clock differ a little; this catches up over hours.
+        if (ring.frames() > TRIM_ABOVE_FRAMES) {
+            ring.trimTo(PREBUFFER_FRAMES)
+            trims++
+        }
+        return got
+    }
+
+    /**
+     * With others: exactly the frames that belong to this packet's timestamp. What is
+     * older is skipped, what has not come yet is waited for in silence. Once in step
+     * it stays there by itself: each packet takes as many frames as its timestamp moves.
+     */
+    private fun readInStep(out: ShortArray): Boolean {
+        val got = synchronized(ring) {
+            val from = anchor
+            val due = from.due + ((head - from.timestamp) and 0xFFFFFFFFL)
+            val lag = if (base < 0) -1 else due - (base + written - ring.frames())
+            when {
+                lag < 0 -> false
+                lag >= ring.frames() -> {
+                    ring.trimTo(0)
+                    false
+                }
+                else -> {
+                    if (lag > 0) {
+                        ring.trimTo(ring.frames() - lag.toInt())
+                        skips++
+                    }
+                    ring.read(out, Alac.FRAMES)
+                }
+            }
+        }
+        if (!got && !filling) underruns++
+        filling = !got
+        return got
     }
 
     private fun openAudio(): DatagramChannel = DatagramChannel.open().apply {
@@ -247,7 +335,7 @@ class AirPlayStreamer(private val host: String) : AudioSink {
     /** The speaker keeps asking the time, to work out how far its clock is from ours. */
     private fun timingLoop() {
         val buffer = ByteArray(64)
-        while (running) {
+        while (!stopped) {
             val request = DatagramPacket(buffer, buffer.size)
             try {
                 timing.receive(request)
@@ -332,6 +420,25 @@ class AirPlayStreamer(private val host: String) : AudioSink {
             }
             return DatagramSocket().apply { soTimeout = 1000 }
         }
+
+        /** The AirPlay speakers of the running stream. From the second on, they play in step. */
+        private val live = java.util.concurrent.CopyOnWriteArrayList<AirPlayStreamer>()
+
+        /**
+         * In step, a frame is sent this long after it went out to the stream: longer than
+         * the stream runs behind real time, so that the frame is there when it is due.
+         */
+        const val LEAD_NANOS = 450_000_000L
+
+        /** The stream's frame, at [RATE], that belongs to a timestamp sent at [nanos]. */
+        fun dueAt(nanos: Long, epochNanos: Long): Long =
+            Math.floorDiv((nanos - epochNanos - LEAD_NANOS) * RATE, 1_000_000_000L)
+
+        /** Where a frame of the stream is after resampling to [RATE]. */
+        fun resampledIndex(streamFrame: Long): Long = streamFrame * RATE / de.tomkainz.sonoslive.LiveStreamServer.RATE
+
+        /** [ms] in NTP format. */
+        fun ntpSpan(ms: Int): Long = ((ms / 1000L) shl 32) + ((ms % 1000L) shl 32) / 1000
 
         /** The moment [timestamp] is due, counted from a known one, in NTP format. */
         fun ntpAt(anchorNtp: Long, anchorTimestamp: Long, timestamp: Long): Long {

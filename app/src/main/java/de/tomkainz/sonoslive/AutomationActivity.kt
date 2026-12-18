@@ -53,6 +53,13 @@ class AutomationActivity : Activity() {
                     }
                 }
             }
+            Automation.ACTION_SCENE -> {
+                val name = intent.getStringExtra(Automation.EXTRA_SCENE)?.trim().orEmpty()
+                val scene = Scenes.all.value.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                if (scene == null) toast(getString(R.string.auto_no_scene, name))
+                else startActivity(ActionActivity.sceneIntent(this, scene.id))
+                finish()
+            }
             else -> finish()
         }
     }
@@ -84,6 +91,11 @@ object Automation {
     const val ACTION_START = "de.tomkainz.sonoslive.action.START"
     const val ACTION_STOP = "de.tomkainz.sonoslive.action.STOP"
     const val ACTION_SELECT_SPEAKER = "de.tomkainz.sonoslive.action.SELECT_SPEAKER"
+
+    const val ACTION_SCENE = "de.tomkainz.sonoslive.action.SCENE"
+
+    /** The name of the scene. */
+    const val EXTRA_SCENE = "scene"
 
     /** Room name or IP address of the speaker. */
     const val EXTRA_SPEAKER = "speaker"

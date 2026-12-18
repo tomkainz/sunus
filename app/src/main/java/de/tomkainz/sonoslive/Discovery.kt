@@ -37,7 +37,8 @@ object Discovery {
                     runCatching { acquire() }
                 }
                 try {
-                    found += fromMdns(Mdns.browse(listOf(CAST_TYPE, AIRPLAY_TYPE, RAOP_TYPE), localIp))
+                    val services = Mdns.browse(listOf(CAST_TYPE, AIRPLAY_TYPE, RAOP_TYPE), localIp)
+                    found += withoutMyself(fromMdns(services), Net.ownAddresses() + listOfNotNull(localIp))
                 } catch (e: Exception) {
                     AppState.log("mDNS: ${e.javaClass.simpleName}: ${e.message}")
                 } finally {
@@ -51,6 +52,12 @@ object Discovery {
         }
         return merge(found.toList())
     }
+
+    /**
+     * A television with Google Cast built in finds itself. Its own sound sent to itself would
+     * only go round in circles.
+     */
+    internal fun withoutMyself(found: List<Speaker>, own: Set<String>): List<Speaker> = found.filterNot { it.ip in own }
 
     fun fromMdns(services: List<MdnsService>): List<Speaker> {
         val out = mutableListOf<Speaker>()
@@ -126,6 +133,10 @@ object Discovery {
         fun device(s: Speaker) = when {
             s.protocol == SpeakerProtocol.CAST && s.address.isNotEmpty() && s.address != CastChannel.DEFAULT_PORT.toString() ->
                 "${s.ip}:${s.address}"
+            // A computer that runs several AirPlay receivers gives each a port of its own.
+            s.protocol == SpeakerProtocol.AIRPLAY && s.address.isNotEmpty() &&
+                s.address != de.tomkainz.sonoslive.airplay.AirPlayDriver.DEFAULT_PORT.toString() && s.address != RAOP_PORT.toString() ->
+                "${s.ip}:${s.address}"
             else -> s.ip
         }
         return found
@@ -141,8 +152,19 @@ object Discovery {
             .sortedBy { it.room.lowercase() }
     }
 
-    /** Everything that answers at an address, for addresses typed in by hand. */
-    fun probe(ip: String): List<Speaker> {
+    /**
+     * Everything that answers at an address, for addresses typed in by hand. With a port
+     * ("192.168.1.20:7001") only that port is asked: an AirPlay or Cast receiver that does
+     * not sit on the usual one, as when a computer runs several.
+     */
+    fun probe(address: String): List<Speaker> {
+        val ip = address.substringBefore(':')
+        val port = address.substringAfter(':', "").toIntOrNull()
+        if (port != null) {
+            return listOfNotNull(
+                runCatching { probeAirPlay(ip, port) }.getOrNull() ?: runCatching { probeCast(ip, port) }.getOrNull()
+            )
+        }
         val pool = Executors.newFixedThreadPool(4)
         val found = Collections.synchronizedList(mutableListOf<Speaker>())
         try {
@@ -211,8 +233,8 @@ object Discovery {
         )
     }
 
-    fun probeAirPlay(ip: String): Speaker? {
-        for (port in listOf(de.tomkainz.sonoslive.airplay.AirPlayDriver.DEFAULT_PORT, RAOP_PORT)) {
+    fun probeAirPlay(ip: String, onlyPort: Int? = null): Speaker? {
+        for (port in onlyPort?.let { listOf(it) } ?: listOf(de.tomkainz.sonoslive.airplay.AirPlayDriver.DEFAULT_PORT, RAOP_PORT)) {
             if (!open(ip, port)) continue
             val response = runCatching { RtspClient(ip, port).use { it.request("GET", "/info") } }.getOrNull() ?: continue
             if (!response.ok) {

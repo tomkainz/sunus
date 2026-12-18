@@ -165,8 +165,11 @@ object NtpClock {
     private val startMillis = System.currentTimeMillis()
 
     /** Steady, so a clock change on the phone cannot move the playing position. */
-    fun now(): Long {
-        val nanos = startMillis * 1_000_000 + (System.nanoTime() - startNanos)
+    fun now(): Long = at(System.nanoTime())
+
+    /** The moment the steady clock read [nanoTime]. */
+    fun at(nanoTime: Long): Long {
+        val nanos = startMillis * 1_000_000 + (nanoTime - startNanos)
         val seconds = nanos / 1_000_000_000
         val fraction = ((nanos % 1_000_000_000) shl 32) / 1_000_000_000
         return ((seconds + EPOCH_OFFSET) shl 32) or fraction

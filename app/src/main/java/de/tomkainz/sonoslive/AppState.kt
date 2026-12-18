@@ -21,10 +21,29 @@ enum class CaptureMode {
     ALL_APPS,
 
     /** Official AudioPlaybackCapture: no setup, but apps may opt out. */
-    STANDARD
+    STANDARD,
+
+    /**
+     * No capture at all: the app's own [Player] feeds the stream with music from the phone.
+     * Never the user's choice of how to capture ([AppState.mode]), only what a running stream carries.
+     */
+    PLAYER,
+
+    /** Nothing but silence: the stream is there for an [Announcement]. Never the user's choice either. */
+    ANNOUNCE;
+
+    /** A way to get at the phone's sound, so one of the choices in the settings. */
+    val captures get() = this == ALL_APPS || this == STANDARD
 }
 
 /** Shared state for the UI and the service. */
+/** The choices for [AppState.reserveMs]: none as up to 2.0-alpha10, one second, two and a half. */
+val RESERVE_CHOICES_MS = listOf(0, 1000, 2500)
+const val RESERVE_DEFAULT_MS = 1000
+
+/** The choices for [AppState.quietStopMin]. */
+val QUIET_CHOICES_MIN = listOf(0, 5, 15, 30, 60)
+
 object AppState {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -34,13 +53,69 @@ object AppState {
     val selected = MutableStateFlow<Speaker?>(null)
     val searching = MutableStateFlow(false)
 
+    /** Speakers that play along with the selected one, see [ExtraOutputs]. */
+    val extras = MutableStateFlow<List<Speaker>>(emptyList())
+    val extraStates = MutableStateFlow<Map<String, OutputState>>(emptyMap())
+    val extraVolumes = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** By UDN, in ms: how long a speaker's stream is held back to line it up with the others. */
+    val delays = MutableStateFlow<Map<String, Int>>(emptyMap())
+
     /** The shell helper reads REMOTE_SUBMIX, which needs Android 12. */
     val allAppsSupported = Build.VERSION.SDK_INT >= 31
 
     val mode = MutableStateFlow(if (allAppsSupported) CaptureMode.ALL_APPS else CaptureMode.STANDARD)
     val muteLocal = MutableStateFlow(true)
     val automationAllowed = MutableStateFlow(false)
+
+    /** While streaming, the phone's volume keys set the speakers instead of the phone. */
+    val volumeKeys = MutableStateFlow(true)
+
+    /** The user has opened the menu around the button once: no need to point it out any more. */
+    val menuFound = MutableStateFlow(false)
+
+    val look = MutableStateFlow(Look.DARK)
+    val skin = MutableStateFlow(Skin.GLASS)
+
+    /**
+     * How much sound the speaker gets ahead, in ms: it bridges stalls in the Wi-Fi and
+     * makes the sound that much later. Takes hold with the next connection.
+     */
+    val reserveMs = MutableStateFlow(RESERVE_DEFAULT_MS)
+
+    /** Minutes of silence after which a stream of the phone's sound ends by itself. 0: it never does. */
+    val quietStopMin = MutableStateFlow(0)
+
+    /** Standard capture takes the sound of this app only. Empty: of every app that lets itself be recorded. */
+    val onlyApp = MutableStateFlow("")
+
+    /** The page that explains Android's question about recording is up. */
+    val explainCapture = MutableStateFlow(false)
+
+    /** That page has been read once: from then on Android's question comes at once. */
+    @Volatile
+    var captureExplained = false
+        private set
+
+    /** The parts of the start page, in the user's order. */
+    val home = MutableStateFlow(HomeLayout.DEFAULT)
+
+    /** Opening an app from the start page also starts the stream. */
+    val startWithApp = MutableStateFlow(true)
     val streamBaseOverride = MutableStateFlow("")
+
+    /**
+     * For the emulator, whose microphone does not hear the speaker: a room to measure
+     * instead, see [de.tomkainz.sonoslive.sound.SimulatedRoom]. Empty on a phone.
+     */
+    @Volatile
+    var simulatedRoom = ""
+        private set
+
+    /** Likewise for the announcement: a tone instead of the microphone. */
+    @Volatile
+    var simulatedVoice = false
+        private set
 
     /** Has ADB pairing succeeded once? */
     val adbPaired = MutableStateFlow(false)
@@ -57,6 +132,9 @@ object AppState {
     }
 
     val running = MutableStateFlow(false)
+
+    /** What the running stream carries; null while none runs. */
+    val source = MutableStateFlow<CaptureMode?>(null)
     val status = MutableStateFlow("")
     val message = MutableStateFlow<String?>(null)
 
@@ -84,10 +162,24 @@ object AppState {
         status.value = text(R.string.status_ready)
         mode.value = runCatching { CaptureMode.valueOf(prefs.getString("mode", null)!!) }
             .getOrDefault(CaptureMode.ALL_APPS)
+            .takeIf { it.captures }
             .takeIf { allAppsSupported } ?: CaptureMode.STANDARD
         muteLocal.value = prefs.getBoolean("muteLocal", true)
         automationAllowed.value = prefs.getBoolean("automation", false)
+        volumeKeys.value = prefs.getBoolean("volumeKeys", true)
+        startWithApp.value = prefs.getBoolean("startWithApp", true)
+        menuFound.value = prefs.getBoolean("menuFound", false)
+        look.value = runCatching { Look.valueOf(prefs.getString("look", null)!!) }.getOrDefault(Look.DARK)
+        look.value.tellSystem(context)
+        skin.value = runCatching { Skin.valueOf(prefs.getString("skin", null)!!) }.getOrDefault(Skin.GLASS)
+        home.value = HomeLayout.parse(prefs.getString("home", null))
+        reserveMs.value = prefs.getInt("reserveMs", RESERVE_DEFAULT_MS).coerceIn(0, LiveStreamServer.MAX_RESERVE_MS)
         streamBaseOverride.value = prefs.getString("streamBase", "") ?: ""
+        quietStopMin.value = prefs.getInt("quietStopMin", 0).takeIf { it in QUIET_CHOICES_MIN } ?: 0
+        onlyApp.value = prefs.getString("onlyApp", "") ?: ""
+        captureExplained = prefs.getBoolean("captureExplained", false)
+        simulatedRoom = prefs.getString("simulatedRoom", "") ?: ""
+        simulatedVoice = prefs.getBoolean("simulatedVoice", false)
         adbPaired.value = prefs.getBoolean("adbPaired", false)
         val ip = prefs.getString("speakerIp", null)
         val udn = prefs.getString("speakerUdn", null)
@@ -103,7 +195,104 @@ object AppState {
                 details = prefs.getString("speakerDetails", "") ?: ""
             )
         }
+        extras.value = runCatching {
+            (MiniJson.parse(prefs.getString("extraSpeakers", "[]")!!) as List<*>).mapNotNull { speakerOf(it as? Map<*, *>) }
+        }.getOrDefault(emptyList())
+        delays.value = runCatching {
+            (MiniJson.parse(prefs.getString("delays", "{}")!!) as Map<*, *>)
+                .mapNotNull { (udn, ms) -> (udn as? String)?.let { it to (ms as Number).toInt() } }.toMap()
+        }.getOrDefault(emptyMap())
         logChanges()
+    }
+
+    private fun saveExtras() {
+        prefs.edit().putString("extraSpeakers", MiniJson.write(extras.value.map { it.toMap() })).apply()
+    }
+
+    /** The search lists a device once, with its other ways in as [Speaker.alternatives]. */
+    fun sameDevice(a: Speaker, b: Speaker?) = b != null &&
+        (a.udn == b.udn || a.alternatives.any { it.udn == b.udn } || b.alternatives.any { it.udn == a.udn })
+
+    fun isExtra(speaker: Speaker) = extras.value.any { sameDevice(it, speaker) }
+
+    /** Lets [speaker] play along with the selected one, or not any more. A running stream follows. */
+    fun toggleExtra(speaker: Speaker) {
+        if (sameDevice(speaker, selected.value)) return
+        extras.value = if (isExtra(speaker)) extras.value.filterNot { sameDevice(it, speaker) } else extras.value + speaker
+        saveExtras()
+        refreshExtraVolumes()
+    }
+
+    /** Everything that was found plays along, or nothing but the selected speaker. */
+    fun setAllAlong(on: Boolean) {
+        val main = selected.value ?: speakers.value.firstOrNull()?.also { select(it) } ?: return
+        val others = speakers.value.filterNot { sameDevice(it, main) }
+        // Those that play along already stay as they are: their stream is not to break off.
+        extras.value = if (on) extras.value + others.filterNot { isExtra(it) } else emptyList()
+        saveExtras()
+        refreshExtraVolumes()
+        log("Playing along: ${if (on) "all ${extras.value.size}" else "none"}")
+    }
+
+    /** The speakers of a scene, all at once. */
+    fun setOutputs(main: Speaker, along: List<Speaker>) {
+        if (!sameDevice(main, selected.value)) select(main)
+        extras.value = along.filterNot { sameDevice(it, selected.value) }
+        saveExtras()
+        refreshExtraVolumes()
+    }
+
+    /** The main speaker steps out; the first of those that played along takes its place. Not while a stream runs. */
+    fun handOver() {
+        if (running.value) return
+        val next = extras.value.firstOrNull() ?: return
+        log("Speakers: ${selected.value?.room} steps out, ${next.room} leads")
+        select(next)
+    }
+
+    fun delayOf(speaker: Speaker) = delays.value[speaker.udn] ?: 0
+
+    fun setDelay(speaker: Speaker, ms: Int) {
+        delays.update { it + (speaker.udn to ms.coerceIn(0, LiveStreamServer.MAX_DELAY_MS)) }
+        prefs.edit().putString("delays", MiniJson.write(delays.value)).apply()
+    }
+
+    /** For the stream server, which knows a speaker only by the address it fetches from. */
+    fun delayForPeer(peer: String): Int {
+        val all = listOfNotNull(selected.value) + extras.value
+        return (all.firstOrNull { it.ip == peer } ?: selected.value)?.let { delayOf(it) } ?: 0
+    }
+
+    fun refreshExtraVolumes() {
+        scope.launch {
+            for (speaker in extras.value) {
+                val asked = System.nanoTime()
+                val volume = runCatching { SpeakerDrivers.control(speaker).volume() }.getOrNull() ?: continue
+                // Set in the meantime: that counts, not what the speaker said before it.
+                if ((extraVolumeSet[speaker.udn] ?: Long.MIN_VALUE) > asked - SETTLE_NANOS) continue
+                extraVolumes.update { it + (speaker.udn to volume) }
+            }
+        }
+    }
+
+    private val extraVolumeJobs = HashMap<String, Job>()
+    private val extraVolumeSet = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** A speaker that was just set may still report what it had before. */
+    private const val SETTLE_NANOS = 1_500_000_000L
+
+    /** Like [setVolume], for a speaker that plays along. */
+    @Synchronized
+    fun setExtraVolume(speaker: Speaker, v: Int) {
+        val value = v.coerceIn(0, 100)
+        extraVolumes.update { it + (speaker.udn to value) }
+        extraVolumeSet[speaker.udn] = System.nanoTime()
+        extraVolumeJobs[speaker.udn]?.cancel()
+        extraVolumeJobs[speaker.udn] = scope.launch {
+            delay(150)
+            runCatching { SpeakerDrivers.control(speaker).setVolume(value) }
+                .onFailure { message.value = text(R.string.msg_volume_error, it.message ?: "") }
+        }
     }
 
     /** What the user saw, in the order they saw it. Volume and level would only flood the log. */
@@ -116,6 +305,8 @@ object AppState {
         watch("Stream clients", clients)
         watch("Stream URL", streamUrl)
         watch("Selected speaker", selected)
+        watch("Playing along", extras)
+        watch("Delays", delays)
         watch("Speakers found", speakers)
         watch("ADB paired", adbPaired)
         watch("ADB message", adbMessage)
@@ -129,6 +320,7 @@ object AppState {
 
     fun setMode(m: CaptureMode) {
         if (m == CaptureMode.ALL_APPS && !allAppsSupported) return
+        if (!m.captures) return
         mode.value = m
         prefs.edit().putString("mode", m.name).apply()
     }
@@ -143,6 +335,65 @@ object AppState {
         prefs.edit().putBoolean("automation", on).apply()
     }
 
+    fun setVolumeKeys(on: Boolean) {
+        volumeKeys.value = on
+        prefs.edit().putBoolean("volumeKeys", on).apply()
+    }
+
+    fun setSkin(value: Skin) {
+        skin.value = value
+        prefs.edit().putString("skin", value.name).apply()
+        log("Look: $value, ${look.value}")
+    }
+
+    fun setLook(value: Look, context: Context) {
+        look.value = value
+        prefs.edit().putString("look", value.name).apply()
+        value.tellSystem(context)
+    }
+
+    fun noteMenuFound() {
+        if (menuFound.value) return
+        menuFound.value = true
+        prefs.edit().putBoolean("menuFound", true).apply()
+    }
+
+    fun setReserve(ms: Int) {
+        reserveMs.value = ms.coerceIn(0, LiveStreamServer.MAX_RESERVE_MS)
+        prefs.edit().putInt("reserveMs", reserveMs.value).apply()
+        log("Reserve: ${reserveMs.value} ms, from the next start")
+    }
+
+    fun setQuietStop(minutes: Int) {
+        quietStopMin.value = minutes
+        prefs.edit().putInt("quietStopMin", minutes).apply()
+        log("Stop after silence: ${if (minutes > 0) "$minutes min" else "never"}")
+    }
+
+    fun setOnlyApp(pkg: String) {
+        onlyApp.value = pkg
+        prefs.edit().putString("onlyApp", pkg).apply()
+        log("Standard: ${if (pkg.isEmpty()) "every app" else "only $pkg"}, from the next start")
+    }
+
+    fun noteCaptureExplained() {
+        captureExplained = true
+        explainCapture.value = false
+        prefs.edit().putBoolean("captureExplained", true).apply()
+    }
+
+    fun setHome(shown: List<HomeBlock>) {
+        if (shown == home.value) return
+        home.value = shown
+        prefs.edit().putString("home", HomeLayout.write(shown)).apply()
+        log("Start page: ${HomeLayout.write(shown).ifEmpty { "empty" }}")
+    }
+
+    fun setStartWithApp(on: Boolean) {
+        startWithApp.value = on
+        prefs.edit().putBoolean("startWithApp", on).apply()
+    }
+
     fun setStreamBaseOverride(value: String) {
         streamBaseOverride.value = value.trim().trimEnd('/')
         prefs.edit().putString("streamBase", streamBaseOverride.value).apply()
@@ -155,6 +406,10 @@ object AppState {
 
     fun select(speaker: Speaker) {
         selected.value = speaker
+        if (isExtra(speaker)) {
+            extras.value = extras.value.filterNot { sameDevice(it, speaker) }
+            saveExtras()
+        }
         prefs.edit()
             .putString("speakerIp", speaker.ip)
             .putString("speakerUdn", speaker.udn)
@@ -188,12 +443,13 @@ object AppState {
                 }
 
                 val current = selected.value
-                val merged = Discovery.merge(Ssdp.visibleOnly(found + speakers.value + listOfNotNull(current)))
+                val merged = Discovery.merge(Ssdp.visibleOnly(found + speakers.value + listOfNotNull(current) + extras.value))
                 speakers.value = merged
                 if (current == null && merged.size == 1) select(merged.first())
                 else if (current != null) refreshSelected(current, merged)
                 // The empty state is already shown in the list; no duplicate message.
                 refreshVolume()
+                refreshExtraVolumes()
             } finally {
                 searching.value = false
             }
@@ -227,7 +483,8 @@ object AppState {
                 message.value = text(R.string.msg_no_speaker_at, clean)
             } else {
                 speakers.value = Discovery.merge(listOf(speaker) + speakers.value)
-                select(speaker)
+                // With a speaker chosen already, this one is only listed: it may be meant to play along.
+                if (selected.value == null) select(speaker)
             }
         }
     }
@@ -238,7 +495,10 @@ object AppState {
         activeControl = SpeakerDrivers.control(target)
         scope.launch {
             val control = SpeakerDrivers.control(target)
-            volume.value = runCatching { control.volume() }.getOrNull()
+            val asked = System.nanoTime()
+            val now = runCatching { control.volume() }.getOrNull()
+            // Set while the speaker was asked (a scene does both at once): what was set counts.
+            if (volumeSetAt < asked - SETTLE_NANOS || volume.value == null) volume.value = now
             muted.value = runCatching { control.muted() }.getOrDefault(false)
             // Only Sonos has these settings.
             eq.value = (control as? Sonos)?.let { sonos -> runCatching { sonos.eq() }.getOrNull() }
@@ -283,6 +543,8 @@ object AppState {
     }
 
     private var volumeJob: Job? = null
+    @Volatile
+    private var volumeSetAt = Long.MIN_VALUE / 2
 
     /**
      * The slider calls this for every frame of a drag. Only the last value is
@@ -292,23 +554,50 @@ object AppState {
         val target = control() ?: return
         val value = v.coerceIn(0, 100)
         volume.value = value
+        volumeSetAt = System.nanoTime()
         volumeJob?.cancel()
         volumeJob = scope.launch {
             delay(150)
             runCatching {
                 target.setVolume(value)
                 // As in the Sonos app: changing the volume ends muting.
-                if (muted.value) {
-                    target.setMuted(false)
-                    muted.value = false
-                }
+                if (muted.value) setMuted(false)
             }.onFailure { message.value = text(R.string.msg_volume_error, it.message ?: "") }
         }
     }
 
+    /**
+     * One step up or down for every speaker that plays, each from where it is: the volume
+     * keys and the drag on the button. False if there is no volume to set.
+     */
+    fun stepVolume(step: Int): Boolean {
+        val now = volume.value ?: return false
+        if (step == 0) return true
+        setVolume(now + step)
+        if (running.value) {
+            for (speaker in extras.value) {
+                val own = extraVolumes.value[speaker.udn] ?: continue
+                // A Sonos in the group of another keeps its own volume, too.
+                if (extraStates.value[speaker.udn] == OutputState.PLAYING) setExtraVolume(speaker, own + step)
+            }
+        }
+        for (room in SonosCenter.groupedRooms()) {
+            if (running.value && extras.value.any { it.udn == room.udn }) continue
+            SonosCenter.volumes.value[room.udn]?.let { SonosCenter.setVolume(room, (it + step).coerceIn(0, 100)) }
+        }
+        return true
+    }
+
+    /** Mutes everything that plays, and lets all of it be heard again. */
     fun setMuted(on: Boolean) {
         val target = control() ?: return
         muted.value = on
+        val along = extras.value
+        val grouped = SonosCenter.groupedRooms().filter { room -> along.none { it.udn == room.udn } }
+        scope.launch {
+            along.forEach { runCatching { SpeakerDrivers.control(it).setMuted(on) } }
+            grouped.forEach { runCatching { SonosHome(it.ip).setMuted(on) } }
+        }
         scope.launch {
             runCatching { target.setMuted(on) }
                 .onFailure {

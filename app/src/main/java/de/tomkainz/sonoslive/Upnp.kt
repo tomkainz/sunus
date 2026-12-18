@@ -294,10 +294,7 @@ class UpnpDriver(private val speaker: Speaker, private val remembered: Remembere
 
     private fun play(r: UpnpRenderer, stream: StreamEndpoint, profile: UpnpProfile) {
         AppState.log("UPnP ${speaker.ip}: trying ${profile.name}")
-        stream.server.framing = profile.framing
-        stream.server.contentLength = LiveStreamServer.WAV_LIMIT
-        stream.server.contentType = profile.mime
-        stream.server.dlna = true
+        stream.shape(speaker.ip, profile.framing, LiveStreamServer.WAV_LIMIT, profile.mime, dlna = true)
         val url = stream.baseUrl + profile.path
         requestsAtStart = stream.server.streamRequests.get()
         startedAt = now()

@@ -37,6 +37,9 @@ class StreamTimelineTest {
         ms: Long,
         startMs: Long = 100,
         pumpHeld: LongRange? = null,
+        /** When the speaker connects, if the stream is to know. */
+        listenerMs: Long? = null,
+        sourceChangesMs: Long? = null,
         arrival: (Int, Long) -> Long? = { _, t -> t }
     ): Run {
         val timeline = StreamTimeline(rate, 0)
@@ -51,6 +54,8 @@ class StreamTimelineTest {
         val drops = mutableListOf<Pair<Long, Long>>()
         for (t in 0..ms) {
             if (pumpHeld != null && t in pumpHeld) continue
+            if (listenerMs != null && t >= listenerMs) timeline.begin(t)
+            if (t == sourceChangesMs) timeline.sourceChanges()
             // Blocks that came while the pump was held are waiting for it.
             val waiting = if (pumpHeld != null && t == pumpHeld.last + 1) {
                 arrivals.subMap(pumpHeld.first, t + 1).values.sum()
@@ -139,7 +144,32 @@ class StreamTimelineTest {
     fun waitingForTheFirstAudioIsNoGap() {
         // All apps: ADB and the helper take 1.6 s before the first audio.
         val r = run(10_000, startMs = 1600)
-        assertTrue("silence ${r.silenceMs}", r.silenceMs in 1..200)
+        assertEquals(0, r.silenceMs)
+        assertTrue("lead", r.timeline.millis(r.timeline.leadFrames) in 1..200)
+        assertTrue("behind ${r.endBehindMs}", r.endBehindMs in -30..30)
+    }
+
+    @Test
+    fun aListenerBeforeTheFirstAudioGetsSilenceFromTheStart() {
+        // 16.12.2026, 17:09: the Play:1 fetched the stream 1.28 s before the capture delivered.
+        // Its second in store ran dry, and it hung up 14 s later.
+        val r = run(10_000, startMs = 1500, listenerMs = 220)
+        assertEquals("nothing was missing", 0, r.silenceMs)
+        assertTrue("lead ${r.timeline.millis(r.timeline.leadFrames)}", r.timeline.millis(r.timeline.leadFrames) in 1270..1330)
+        // Never more than a moment behind: what is in store stays there.
+        assertTrue("first fill ${r.fills.first()}", r.fills.first().first <= 225)
+        assertTrue(r.fills.zipWithNext().all { (a, b) -> b.first - a.first <= 5 })
+        assertEquals(0, r.droppedMs)
+        assertTrue("behind ${r.endBehindMs}", r.endBehindMs in -30..30)
+    }
+
+    @Test
+    fun aNewSourceIsWaitedForInSilence() {
+        // From the player to the phone's own sound: 1.2 s until the capture delivers.
+        val r = run(10_000, listenerMs = 50, sourceChangesMs = 5000) { _, t -> if (t in 5000 until 6200) null else t }
+        assertTrue("silence ${r.silenceMs}", r.silenceMs <= 30)
+        assertTrue("lead ${r.timeline.millis(r.timeline.leadFrames)}", r.timeline.millis(r.timeline.leadFrames) in 1150..1290)
+        assertEquals(0, r.droppedMs)
         assertTrue("behind ${r.endBehindMs}", r.endBehindMs in -30..30)
     }
 

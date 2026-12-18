@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -28,28 +27,22 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
 
-// ---- Hand-drawn icons --------------------------------------------------
+// ---- Signs and pictures. The signs themselves are in Symbols.kt --------
 
 @Composable
-internal fun CheckGlyph() {
-    val c = MaterialTheme.colorScheme
-    Canvas(Modifier.size(22.dp)) {
-        val w = size.minDimension * 0.11f
-        drawLine(c.primary, Offset(size.width * 0.18f, size.height * 0.52f),
-            Offset(size.width * 0.42f, size.height * 0.74f), w, StrokeCap.Round)
-        drawLine(c.primary, Offset(size.width * 0.42f, size.height * 0.74f),
-            Offset(size.width * 0.82f, size.height * 0.28f), w, StrokeCap.Round)
-    }
-}
+internal fun CheckGlyph() = Symbol(Sign.CHECK, MaterialTheme.colorScheme.primary, 20.dp)
+
+@Composable
+internal fun PlusGlyph(color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Symbol(Sign.PLUS, color, 20.dp)
 
 /** The photo of the speaker's model, drawn only if there is no picture of it. */
 @Composable
@@ -59,7 +52,7 @@ internal fun SpeakerPicture(speaker: Speaker) {
         value = SpeakerImages.load(context, speaker)
     }
     // The photos show black speakers, which would vanish into a dark card without some light behind them.
-    val light = if (isSystemInDarkTheme()) Color.White.copy(alpha = 0.18f) else Color.Transparent
+    val light = if (LocalGlass.current.dark) Color.White.copy(alpha = 0.18f) else Color.Transparent
     Box(
         Modifier
             .size(width = 72.dp, height = 48.dp)
@@ -82,7 +75,7 @@ internal fun SpeakerPicture(speaker: Speaker) {
 /** Soundbar, speaker, sub or small box. */
 @Composable
 private fun DrawnSpeaker(kind: SpeakerKind) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalGlass.current.dark
     val top = if (dark) Color(0xFF9A9CA3) else Color(0xFFB3B0A8)
     val bottom = if (dark) Color(0xFF55575D) else Color(0xFF6F6D67)
     val light = if (dark) Color(0xFFB9BBC2) else Color(0xFFCFCCC4)
@@ -154,7 +147,7 @@ private fun DrawnSpeaker(kind: SpeakerKind) {
                         Offset(x + bw * 0.9f, y + bh * (0.3f + row * 0.11f)), h * 0.012f)
                 }
                 drawOval(light, Offset(x + bw * 0.08f, y + h * 0.015f), Size(bw * 0.84f, h * 0.12f))
-                drawOval(Color(0xFF8E7CF0).copy(alpha = 0.55f), Offset(x + bw * 0.3f, y + h * 0.035f), Size(bw * 0.4f, h * 0.07f))
+                drawOval(Color.White.copy(alpha = 0.55f), Offset(x + bw * 0.3f, y + h * 0.035f), Size(bw * 0.4f, h * 0.07f))
             }
             SpeakerKind.HOMEPOD_MINI -> {
                 // A small ball, flattened on top, with the glowing touch surface.
@@ -169,7 +162,7 @@ private fun DrawnSpeaker(kind: SpeakerKind) {
                     drawLine(dot, Offset(w / 2 - half, ry), Offset(w / 2 + half, ry), h * 0.012f)
                 }
                 drawOval(light, Offset(x + d * 0.22f, y + d * 0.04f), Size(d * 0.56f, d * 0.16f))
-                drawOval(Color(0xFF8E7CF0).copy(alpha = 0.55f), Offset(x + d * 0.36f, y + d * 0.07f), Size(d * 0.28f, d * 0.09f))
+                drawOval(Color.White.copy(alpha = 0.55f), Offset(x + d * 0.36f, y + d * 0.07f), Size(d * 0.28f, d * 0.09f))
             }
             SpeakerKind.BOX -> {
                 val bw = w * 0.56f
@@ -182,60 +175,14 @@ private fun DrawnSpeaker(kind: SpeakerKind) {
 }
 
 @Composable
-internal fun VolumeGlyph(muted: Boolean, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Canvas(Modifier.size(22.dp)) {
-        val col = color
-        val w = size.minDimension * 0.1f
-        val body = Path().apply {
-            moveTo(size.width * 0.12f, size.height * 0.38f)
-            lineTo(size.width * 0.32f, size.height * 0.38f)
-            lineTo(size.width * 0.54f, size.height * 0.18f)
-            lineTo(size.width * 0.54f, size.height * 0.82f)
-            lineTo(size.width * 0.32f, size.height * 0.62f)
-            lineTo(size.width * 0.12f, size.height * 0.62f)
-            close()
-        }
-        drawPath(body, col)
-        if (muted) {
-            drawLine(col, Offset(size.width * 0.66f, size.height * 0.37f),
-                Offset(size.width * 0.9f, size.height * 0.63f), w, StrokeCap.Round)
-            drawLine(col, Offset(size.width * 0.9f, size.height * 0.37f),
-                Offset(size.width * 0.66f, size.height * 0.63f), w, StrokeCap.Round)
-        } else {
-            val r = size.minDimension * 0.24f
-            drawArc(col, startAngle = -45f, sweepAngle = 90f, useCenter = false,
-                topLeft = Offset(size.width * 0.5f - r, center.y - r), size = Size(r * 2, r * 2),
-                style = Stroke(w, cap = StrokeCap.Round))
-        }
-    }
-}
+internal fun VolumeGlyph(muted: Boolean, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Symbol(if (muted) Sign.MUTED else Sign.QUIET, color, 22.dp)
 
-/** Three sliders (equalizer). */
+/** Sliders (equalizer). */
 @Composable
-internal fun EqGlyph() {
-    val c = MaterialTheme.colorScheme
-    Canvas(Modifier.size(26.dp)) {
-        val col = c.onSurfaceVariant
-        val w = size.minDimension * 0.09f
-        listOf(0.22f to 0.64f, 0.5f to 0.32f, 0.78f to 0.56f).forEach { (x, knob) ->
-            val cx = size.width * x
-            drawLine(col, Offset(cx, size.height * 0.1f), Offset(cx, size.height * 0.9f), w, StrokeCap.Round)
-            drawCircle(col, radius = size.minDimension * 0.12f, center = Offset(cx, size.height * knob))
-        }
-    }
-}
+internal fun EqGlyph(color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Symbol(Sign.SLIDERS, color)
 
 @Composable
-internal fun ChevronGlyph(modifier: Modifier) {
-    val c = MaterialTheme.colorScheme
-    Canvas(modifier.size(20.dp)) {
-        val col = c.onSurfaceVariant
-        val w = size.minDimension * 0.1f
-        val tip = Offset(center.x, size.height * 0.64f)
-        drawLine(col, Offset(size.width * 0.24f, size.height * 0.38f), tip, w, StrokeCap.Round)
-        drawLine(col, tip, Offset(size.width * 0.76f, size.height * 0.38f), w, StrokeCap.Round)
-    }
-}
+internal fun ChevronGlyph(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Symbol(Sign.DOWN, color, 18.dp, modifier)
 
 /** Bars that move with the level while audio goes to this speaker. */
 @Composable
@@ -261,50 +208,34 @@ internal fun LiveBars(audioFlowing: Boolean, level: Float) {
 }
 
 @Composable
-internal fun PowerGlyph(color: Color) {
-    Canvas(Modifier.size(30.dp)) {
-        val w = size.minDimension * 0.11f
-        val r = size.minDimension * 0.33f
-        drawArc(color, startAngle = -62f, sweepAngle = 304f, useCenter = false,
-            topLeft = Offset(center.x - r, center.y - r), size = Size(r * 2, r * 2),
-            style = Stroke(width = w, cap = StrokeCap.Round))
-        drawLine(color, Offset(center.x, center.y - r - w * 0.3f), Offset(center.x, center.y - r * 0.15f),
-            w, StrokeCap.Round)
-    }
-}
+internal fun PowerGlyph(color: Color) = Symbol(Sign.POWER, color, 36.dp)
 
 @Composable
-internal fun StopGlyph(color: Color) {
-    Canvas(Modifier.size(26.dp)) {
-        val s = size.minDimension * 0.56f
-        drawRoundRect(color, topLeft = Offset(center.x - s / 2, center.y - s / 2),
-            size = Size(s, s), cornerRadius = CornerRadius(s * 0.22f, s * 0.22f))
-    }
-}
+internal fun StopGlyph(color: Color) = Symbol(Sign.STOP, color, 32.dp)
 
-/** Magnifying glass (search). */
 @Composable
-internal fun SearchGlyph() {
-    val c = MaterialTheme.colorScheme
-    Canvas(Modifier.size(24.dp)) {
-        val col = c.onSurfaceVariant
-        val w = size.minDimension * 0.11f
-        val r = size.minDimension * 0.27f
-        val lens = Offset(size.width * 0.42f, size.height * 0.42f)
-        drawCircle(col, radius = r, center = lens, style = Stroke(width = w))
-        drawLine(col, Offset(lens.x + r * 0.72f, lens.y + r * 0.72f),
-            Offset(size.width * 0.84f, size.height * 0.84f), w, StrokeCap.Round)
-    }
-}
+internal fun SearchGlyph(color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Symbol(Sign.LENS, color, 22.dp)
 
-/** Three dots (more). */
 @Composable
-internal fun MoreGlyph() {
-    val c = MaterialTheme.colorScheme
-    Canvas(Modifier.size(24.dp)) {
-        val r = size.minDimension * 0.08f
-        listOf(0.22f, 0.5f, 0.78f).forEach { x ->
-            drawCircle(c.onSurfaceVariant, radius = r, center = Offset(size.width * x, center.y))
-        }
-    }
-}
+internal fun SpeakerGlyph(color: Color, across: Dp = 26.dp) = Symbol(Sign.BOX, color, across)
+
+@Composable
+internal fun MenuGlyph(color: Color) = Symbol(Sign.LIST, color, 22.dp)
+
+@Composable
+internal fun GearGlyph(color: Color, across: Dp = 25.dp) = Symbol(Sign.GEAR, color, across)
+
+@Composable
+internal fun PhoneGlyph(color: Color, across: Dp = 24.dp) = Symbol(Sign.PHONE, color, across)
+
+@Composable
+internal fun TvGlyph(color: Color, across: Dp = 24.dp) = Symbol(Sign.TV, color, across)
+
+@Composable
+internal fun PlugGlyph(color: Color, across: Dp = 24.dp) = Symbol(Sign.PLUG, color, across)
+
+@Composable
+internal fun HomeGlyph(color: Color) = Symbol(Sign.HOUSE, color, 25.dp)
+
+@Composable
+internal fun BackGlyph(color: Color) = Symbol(Sign.BACK, color, 22.dp)

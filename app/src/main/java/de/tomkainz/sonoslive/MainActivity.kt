@@ -1,5 +1,7 @@
 package de.tomkainz.sonoslive
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.SystemBarStyle
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -30,6 +32,27 @@ class MainActivity : ComponentActivity() {
         pairingAfterPermission = false
         if (continuePairing && notificationsAllowed()) startPairing()
         searchAgainAfterPermission()
+    }
+
+    /** The step of the room measurement that waits for the microphone permission, if one does. */
+    private var measureAfterPermission: RoomTuning.Step? = null
+
+    private val microphoneLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val step = measureAfterPermission
+        measureAfterPermission = null
+        if (granted && step != null) RoomTuning.start(this, step)
+        else if (!granted) AppState.message.value = getString(R.string.room_need_microphone)
+    }
+
+    /** The room measurement listens with the phone's microphone. */
+    private fun measureRoom(step: RoomTuning.Step) {
+        AppState.log("Room tuning pressed: $step")
+        if (AppState.simulatedRoom.isNotBlank() || granted(Manifest.permission.RECORD_AUDIO)) {
+            RoomTuning.start(this, step)
+        } else {
+            measureAfterPermission = step
+            microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     /** A pairing is waiting for the notification permission. */
@@ -81,17 +104,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        visible = true
         NowPlaying.start(this)
+        SonosCenter.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The app launches with the black splash screen (Theme.SonosLive.Start).
         setTheme(R.style.Theme_SonosLive)
         super.onCreate(savedInstanceState)
-        // Dark status bar icons in the light theme, light ones in the dark theme.
         enableEdgeToEdge()
 
         setContent {
+            // Dark icons in the system's bars on the light look, light ones on the dark.
+            val dark = looksDark()
+            LaunchedEffect(dark) {
+                val clear = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(SystemBarStyle.auto(clear, clear) { dark }, SystemBarStyle.auto(clear, clear) { dark })
+            }
             SonosLiveTheme {
                 SonosLiveApp(
                     onStart = { requestStart() },
@@ -103,7 +133,12 @@ class MainActivity : ComponentActivity() {
                     onSelect = { AppState.select(it) },
                     onAddManual = { AppState.addManual(it) },
                     onSetVolume = { AppState.setVolume(it) },
-                    onStartPairing = { startPairing() }
+                    onStartPairing = { startPairing() },
+                    onMeasureRoom = { measureRoom(it) },
+                    onCaptureExplained = {
+                        AppState.noteCaptureExplained()
+                        requestStart()
+                    }
                 )
             }
         }
@@ -117,6 +152,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+        // The tile in the quick settings opened the app to start the stream.
+        if (LiveTile.startRequested) {
+            LiveTile.startRequested = false
+            if (!AppState.running.value) requestStart()
+        }
         // Connect ADB as soon as the app opens: finding the port takes
         // a few seconds, so "Start" then begins immediately.
         if (AppState.mode.value == CaptureMode.ALL_APPS && AppState.adbPaired.value && !AppState.running.value) {
@@ -127,7 +167,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        NowPlaying.stop()
+        visible = false
+        Announcement.leave()
+        // The widget names the title as long as the stream runs.
+        // The same for the equalizer that is remembered for each app.
+        if (!AppState.running.value || !(SunusWidget.present(this) || Sound.perApp.value)) NowPlaying.stop()
+        SonosCenter.stop()
         // Do not keep the ADB session (and Android's notice about it) open
         // while nothing is streaming. Network: not on the main thread.
         if (!AppState.running.value) {
@@ -151,6 +196,11 @@ class MainActivity : ComponentActivity() {
                     AppState.message.value = getString(R.string.msg_need_record)
                     return
                 }
+                // The first time, the app says in its own words what Android is about to ask.
+                if (!AppState.captureExplained) {
+                    AppState.explainCapture.value = true
+                    return
+                }
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 // Audio only: we create no VirtualDisplay. Force the full display
                 // so the "single app" choice does not restrict the capture.
@@ -163,6 +213,8 @@ class MainActivity : ComponentActivity() {
                 }
                 projectionLauncher.launch(intent)
             }
+            // Never the user's choice of capture, see CaptureMode.
+            CaptureMode.PLAYER, CaptureMode.ANNOUNCE -> Unit
             CaptureMode.ALL_APPS -> {
                 if (!AppState.adbPaired.value) {
                     AppState.requestPairing.value = true
@@ -281,6 +333,11 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** The app is in front. */
+        @Volatile
+        var visible = false
+            private set
+
         const val EXTRA_AUTOSTART = "de.tomkainz.sonoslive.extra.AUTOSTART"
         private const val SETTINGS = "com.android.settings"
         private const val OPEN_CHECK_MS = 1500L

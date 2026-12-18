@@ -25,9 +25,16 @@ enum class StreamFraming { NONE, LENGTH, CHUNKED }
 
 /** Gets the audio without going through HTTP. Must not block: it runs on the audio clock. */
 interface AudioSink {
-    fun write(pcm: ByteArray)
+    /**
+     * [firstFrame] counts the stream's frames since it began. Sinks that must agree on
+     * which sample sounds when (several AirPlay speakers) go by it.
+     */
+    fun write(pcm: ByteArray, firstFrame: Long)
     fun stats(): String
 }
+
+/** How one speaker wants the endless stream announced. */
+class StreamShape(val framing: StreamFraming, val contentLength: Long, val contentType: String, val dlna: Boolean)
 
 /** What to answer a request for the stream with. */
 data class StreamPlan(
@@ -62,7 +69,16 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         const val CHANNELS = 2
         const val BYTES_PER_SEC = RATE * CHANNELS * 2
         const val PATH = "/live.wav"
+        private const val KNOCK_MS = 300
+        private const val KNOCKS = 24
         const val PATH_L16 = "/live.l16"
+
+        /**
+         * A speaker that plays along fetches under a path of its own, "/o/<tag>/live.wav".
+         * The address a request comes from does not always say who asks: a group member
+         * fetches for its leader, a forwarded port hides everyone behind one address.
+         */
+        private val TAGGED = Regex("^/o/([A-Za-z0-9]+)(/.*)$")
 
         /** Just under 4 GiB, the most a WAV can say about itself: about 6.2 hours here. */
         const val WAV_LIMIT = 0xFFFFFFFEL
@@ -74,13 +90,25 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         /** A wait for audio this long goes into the log, with how far the stream is behind. */
         private const val GAP_LOG_MS = 300L
         private const val CLIENT_QUEUE = 256 // about 5 s, then data is dropped
-        private const val MAX_STREAMS = 4
+        /** Several speakers at once, and some open the stream twice. */
+        private const val MAX_STREAMS = 12
+
+        /** The most a speaker's stream can be held back to line it up with the others. */
+        const val MAX_DELAY_MS = 2000
+        const val MAX_RESERVE_MS = 5000
+
+        /** The silence that goes out first, in whole frames. */
+        fun leadBytes(delayMs: Int, reserveMs: Int) =
+            BYTES_PER_SEC / 1000 * (delayMs.coerceIn(0, MAX_DELAY_MS) + reserveMs.coerceIn(0, MAX_RESERVE_MS))
         private const val MAX_CONNECTIONS = 16
 
         /** The running server, so the log can say how it is doing. */
         @Volatile
         var active: LiveStreamServer? = null
             private set
+
+        /** Did this phone end the connection (ECONNABORTED), and not the other side? */
+        fun cutHere(e: Exception): Boolean = e.message?.contains("connection abort", ignoreCase = true) == true
 
         /** What a stream has sent against what real time asks for: under 100 means the network held it up. */
         fun clientFacts(seconds: Double, sent: Long, longestWriteMs: Long, dropped: Long): String {
@@ -165,7 +193,143 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
     @Volatile
     var dlna = false
 
+    /**
+     * With several speakers, each has its own shape, by the address it fetches from. A
+     * fetcher nobody announced (a group member, a forwarded port) gets the last one set.
+     */
+    private val shapes = java.util.concurrent.ConcurrentHashMap<String, StreamShape>()
+
+    /**
+     * [key] is the speaker's address, or the tag of its own path. [asDefault] is for the
+     * main speaker: its shape is also what a fetcher nobody announced gets.
+     */
+    fun shape(
+        key: String, framing: StreamFraming, contentLength: Long, contentType: String, dlna: Boolean,
+        asDefault: Boolean = true
+    ) {
+        shapes[key] = StreamShape(framing, contentLength, contentType, dlna)
+        if (!asDefault) return
+        this.framing = framing
+        this.contentLength = contentLength
+        this.contentType = contentType
+        this.dlna = dlna
+    }
+
+    /** Like [shape], for a speaker that takes the stream as it has always been: nobody else's shape reaches it. */
+    fun plainShape(peer: String) {
+        shapes[peer] = StreamShape(StreamFraming.NONE, WAV_LIMIT, "audio/wav", false)
+    }
+
+    private fun shapeFor(tag: String?, peer: String) =
+        tag?.let { shapes[it] } ?: shapes[peer] ?: StreamShape(framing, contentLength, contentType, dlna)
+
+    /** How long the stream under a tagged path is held back, in ms. */
+    val tagDelays = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * How long to hold back the stream of the speaker at this address, in ms. Speakers of
+     * different makes buffer differently; the one that plays first waits for the others.
+     */
+    @Volatile
+    var delayMs: (String) -> Int = { 0 }
+
+    /**
+     * How much sound every listener gets ahead, in ms, as silence at the very start. The
+     * speaker plays that much later and has that much in store when the Wi-Fi stalls.
+     * Without it a speaker that connects before the first sound has nothing in store at all.
+     */
+    @Volatile
+    var reserveMs: () -> Int = { 0 }
+
+    /** When frame 0 went out, on the steady clock. Sinks share it as the start of the stream's time. */
+    @Volatile
+    var epochNanos = System.nanoTime()
+        private set
+
+    private var framesOut = 0L
+
     private val sinks = java.util.concurrent.CopyOnWriteArrayList<AudioSink>()
+
+    /** The app's equalizer and room correction. Without one, or with nothing set, the stream goes out as captured. */
+    @Volatile
+    var processor: de.tomkainz.sonoslive.sound.SoundProcessor? = null
+
+    /** Played instead of the captured audio while a room is measured; gone again when it has finished. */
+    @Volatile
+    var testSignal: de.tomkainz.sonoslive.sound.TestSignal? = null
+
+    private val quiet = QuietWatch(System.nanoTime() / 1_000_000)
+
+    /** For how long nothing that can be heard has gone out, in ms. */
+    fun quietMs() = quiet.quietMs(nowMs())
+
+    /** The source that feeds the stream is being changed; the pump picks this up. */
+    @Volatile
+    private var changing = false
+
+    /** Another source takes over now. Until its first sound the speakers get silence, without a wait. */
+    fun sourceChanges() {
+        changing = true
+    }
+
+    /** Spoken over what the stream carries, which steps back for it. Gone again when it is through. */
+    @Volatile
+    var overlay: de.tomkainz.sonoslive.sound.Overlay? = null
+
+    /** Gets what goes out to the speaker, on the audio clock. For the simulated room in the emulator. */
+    @Volatile
+    var tap: ((ByteArray) -> Unit)? = null
+
+    /**
+     * The selected speaker's connection broke off while the stream runs. True: Android itself ended it because
+     * the network below it changed, so the speaker can get nothing more out of it. False:
+     * the speaker hung up, which it also does when somebody pauses it.
+     */
+    @Volatile
+    var onCut: ((here: Boolean) -> Unit)? = null
+
+    /** Connections Android ended while the network was gone: the speaker may never have heard of the end. */
+    private val unheard = ArrayList<InetSocketAddress>()
+
+    /**
+     * Lets the speakers know that connections which broke off here are over. A Sonos (Play:1, measured)
+     * otherwise waits 10 s for more and does not even answer "stop" in that time; once it knows, it fetches
+     * again within 0.1 s. The phone has forgotten the connection and cannot close it any more. But a new
+     * connection from the same port to the same port at the speaker makes the speaker ask what that is about,
+     * and the phone's answer (a reset) ends the old one there: RFC 9293, 3.5.1, half-open connections.
+     */
+    fun endUnheard() {
+        val ends = synchronized(unheard) { unheard.toList().also { unheard.clear() } }
+        for (its in ends) {
+            val knock = synchronized(unheard) { knocks.removeLastOrNull() } ?: return
+            val answer = try {
+                knock.use { it.connect(its, KNOCK_MS) }
+                "connected"
+            } catch (e: Exception) {
+                "${e.javaClass.simpleName}: ${e.message}"
+            }
+            AppState.log("${its.address.hostAddress}  told that the old connection is over ($answer)")
+        }
+    }
+
+    /**
+     * Sockets on the stream's own port for [endUnheard]. They have to be there before the server listens:
+     * afterwards Android gives the port to nobody else.
+     */
+    private val knocks = ArrayList<Socket>()
+
+    private fun reserveKnocks(port: Int) = synchronized(unheard) {
+        dropKnocks()
+        runCatching {
+            repeat(KNOCKS) { knocks += Socket().apply { reuseAddress = true; bind(InetSocketAddress(port)) } }
+        }
+    }
+
+    private fun dropKnocks() = synchronized(unheard) {
+        knocks.forEach { runCatching { it.close() } }
+        knocks.clear()
+        unheard.clear()
+    }
 
     fun addSink(sink: AudioSink) {
         sinks += sink
@@ -179,6 +343,9 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
 
     /** Streams being fetched right now. */
     fun streamCount() = clients.size
+
+    /** Is the selected speaker fetching the stream right now? */
+    fun mainIsFetching() = synchronized(clients) { clients.any { it.main } }
 
     private fun publishClients() {
         AppState.clients.value = clients.size + sinks.size
@@ -219,7 +386,8 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
     var behindMs = 0L
         private set
 
-    private class Client(val socket: Socket, val peer: String) {
+    /** [main]: fetches under the address the selected speaker was given, not under one made for a speaker that plays along. */
+    private class Client(val socket: Socket, val peer: String, val main: Boolean) {
         val queue = ArrayBlockingQueue<ByteArray>(CLIENT_QUEUE)
         val startedAt = System.nanoTime()
         @Volatile
@@ -256,17 +424,20 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         var candidate = preferredPort
         while (true) {
             try {
+                reserveKnocks(candidate)
                 socket.bind(InetSocketAddress(candidate))
                 port = candidate
                 break
             } catch (e: IOException) {
                 if (++candidate >= preferredPort + 20) {
                     runCatching { socket.close() }
+                    dropKnocks()
                     throw IOException("No free port from $preferredPort")
                 }
             }
         }
         serverSocket = socket
+        epochNanos = System.nanoTime()
         running = true
         active = this
         thread("live-accept") { acceptLoop(socket) }
@@ -278,6 +449,7 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         running = false
         runCatching { serverSocket?.close() }
         serverSocket = null
+        dropKnocks()
         synchronized(clients) {
             clients.forEach { runCatching { it.socket.close() } }
             clients.clear()
@@ -317,6 +489,7 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         var lastData = 0L
         var gone = false
         var trimming = false
+        var waitedFrom = 0L
         while (running) {
             // Wakes at least every tick: the timeline decides when silence is due.
             val data = try {
@@ -325,7 +498,21 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
                 break
             }
             val now = nowMs()
+            // From the first listener on the stream keeps time. What the speaker was given
+            // in store would otherwise be used up before the first sound.
+            if (clients.isNotEmpty()) timeline.begin(now)
+            if (changing) {
+                changing = false
+                timeline.sourceChanges()
+            }
+            if (timeline.waiting && waitedFrom == 0L) waitedFrom = now
             if (data != null) {
+                if (waitedFrom > 0) {
+                    AppState.log("First sound ${now - waitedFrom} ms after the speaker connected or the source changed, silence until then")
+                    waitedFrom = 0
+                    // Waiting for a new source is not a gap in the old one.
+                    lastData = 0
+                }
                 val wait = if (lastData > 0) now - lastData else 0
                 if (lastData > 0) maxWaitMs = maxOf(maxWaitMs, wait)
                 if (wait >= GAP_LOG_MS) {
@@ -349,13 +536,16 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
                 trimming = keep < frames
                 if (keep > 0) {
                     val chunk = if (keep == frames) data else data.copyOf(keep * 4)
-                    broadcast(chunk)
-                    peak = maxOf(peak, peakOf(chunk))
+                    val loudest = peakOf(send(chunk))
+                    quiet.heard(loudest, now)
+                    peak = maxOf(peak, loudest)
                 }
             }
             val due = timeline.silenceDue(now)
             if (due > 0) {
-                if (!timeline.sourceGone(now)) {
+                if (timeline.waiting) {
+                    AppState.audioFlowing.value = false
+                } else if (!timeline.sourceGone(now)) {
                     AppState.log("Put in ${timeline.millis(due)} ms of silence for audio that did not come")
                 } else if (!gone) {
                     gone = true
@@ -386,7 +576,7 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         var left = frames * 4
         while (left > 0) {
             val n = minOf(left, tick.size.toLong()).toInt()
-            broadcast(if (n == tick.size) tick else ByteArray(n))
+            send(if (n == tick.size) tick else ByteArray(n))
             left -= n
         }
     }
@@ -401,6 +591,30 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
             i += 16
         }
         return max
+    }
+
+    /**
+     * The last stop before the speaker: the test signal takes the place of the audio
+     * while a room is measured, and the equalizer works on what goes out. Returns what
+     * went out. Never changes [captured]: the tick of silence is shared.
+     */
+    private fun send(captured: ByteArray): ByteArray {
+        var pcm = captured
+        var shaped = true
+        testSignal?.let { test ->
+            pcm = test.render(captured.size)
+            shaped = test.throughEq
+            if (test.finished) testSignal = null
+        }
+        // Before the equalizer: a voice is to sound as even in the room as the music.
+        overlay?.let { over ->
+            pcm = over.mix(pcm)
+            if (over.finished) overlay = null
+        }
+        if (shaped) processor?.let { pcm = it.process(pcm) }
+        tap?.invoke(pcm)
+        broadcast(pcm)
+        return pcm
     }
 
     private fun broadcast(data: ByteArray) {
@@ -423,7 +637,9 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
                 c.queue.offer(data)
             }
         }
-        for (sink in sinks) sink.write(data)
+        val first = framesOut
+        framesOut += data.size / 4
+        for (sink in sinks) sink.write(data, first)
     }
 
     // ---- HTTP -------------------------------------------------------------
@@ -467,7 +683,10 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
             val parts = requestLine.split(" ")
             if (parts.size < 2) return
             val method = parts[0].uppercase()
-            val path = parts[1].substringBefore('?')
+            val asked = parts[1].substringBefore('?')
+            val tagged = TAGGED.matchEntire(asked)
+            val tag = tagged?.groupValues?.get(1)
+            val path = tagged?.groupValues?.get(2) ?: asked
             val http11 = parts.getOrNull(2) != "HTTP/1.0"
             val headers = HashMap<String, String>()
             while (true) {
@@ -477,7 +696,7 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
             }
             val peer = socket.inetAddress?.hostAddress ?: "?"
             val range = headers["range"]
-            AppState.log("$peer  $method $path" + (range?.let { " ($it)" } ?: "") +
+            AppState.log("$peer  $method $asked" + (range?.let { " ($it)" } ?: "") +
                 (headers["user-agent"]?.let { ", $it" } ?: ""))
 
             when (path) {
@@ -494,21 +713,22 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
                         return
                     }
                     val raw = path == PATH_L16
-                    val plan = plan(framing, contentLength, range, http11, raw)
+                    val shape = shapeFor(tag, peer)
+                    val plan = plan(shape.framing, shape.contentLength, range, http11, raw)
                     val extra = buildList {
                         plan.contentRange?.let { add("Content-Range: $it") }
                         if (plan.chunked) add("Transfer-Encoding: chunked")
-                        if (dlna) {
+                        if (shape.dlna) {
                             add("TransferMode.dlna.org: Streaming")
                             if (headers.containsKey("getcontentfeatures.dlna.org")) {
                                 add("contentFeatures.dlna.org: DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000")
                             }
                         }
                     }
-                    val type = if (raw) "audio/L16;rate=$RATE;channels=$CHANNELS" else contentType
+                    val type = if (raw) "audio/L16;rate=$RATE;channels=$CHANNELS" else shape.contentType
                     head(out, plan.code, type, if (plan.code == 416) 0 else plan.length, extra)
                     if (method == "HEAD" || plan.code == 416) return
-                    stream(socket, out, peer, plan, raw)
+                    stream(socket, out, peer, plan, raw, tag?.let { tagDelays[it] } ?: delayMs(peer), main = tag == null)
                 }
                 "/healthz" -> {
                     val body = ("{\"ok\":true,\"port\":$port,\"clients\":${clients.size}," +
@@ -528,8 +748,8 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         }
     }
 
-    private fun stream(socket: Socket, out: OutputStream, peer: String, plan: StreamPlan, raw: Boolean) {
-        val client = Client(socket, peer)
+    private fun stream(socket: Socket, out: OutputStream, peer: String, plan: StreamPlan, raw: Boolean, delayMs: Int, main: Boolean) {
+        val client = Client(socket, peer, main)
         val limit = plan.length ?: Long.MAX_VALUE
         var written = 0L
         fun send(data: ByteArray, offset: Int = 0) {
@@ -553,9 +773,25 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         publishClients()
         AppState.lastClient.value = peer
         var ending = "the stream was stopped"
+        var cut = false
+        var here = false
         try {
             // Every client joins mid-stream and needs its own header.
             if (!raw) send(wavHeader(), plan.skip)
+            // Silence first: everything after it sounds that much later on this speaker,
+            // and the speaker keeps that much in store.
+            val delay = delayMs.coerceIn(0, MAX_DELAY_MS)
+            val reserve = reserveMs().coerceIn(0, MAX_RESERVE_MS)
+            if (delay + reserve > 0) {
+                AppState.log("$peer  ${reserve} ms in store, held back by $delay ms")
+                var left = leadBytes(delay, reserve)
+                val quiet = ByteArray(TICK_BYTES)
+                while (left > 0) {
+                    val n = minOf(left, quiet.size)
+                    send(if (n == quiet.size) quiet else ByteArray(n))
+                    left -= n
+                }
+            }
             for (chunk in burst) {
                 send(chunk)
                 client.sent += chunk.size
@@ -581,12 +817,20 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
         } catch (e: Exception) {
             // "Broken pipe" or "reset": the speaker hung up. "timed out": the network was gone.
             ending = "${e.javaClass.simpleName}: ${e.message}"
+            cut = running && e is IOException
+            here = cutHere(e)
+            if (cut && here) runCatching {
+                val its = client.socket.remoteSocketAddress as InetSocketAddress
+                synchronized(unheard) { unheard += its }
+            }
             throw e
         } finally {
             clients.remove(client)
             publishClients()
             AppState.log("$peer  stream ended, $ending. " +
                 clientFacts(client.seconds, client.sent, client.longestWriteEverMs, client.dropped))
+            // A speaker that plays along is looked after by its own driver.
+            if (cut && main) onCut?.invoke(here)
         }
     }
 

@@ -417,4 +417,13 @@ class SpeakersTest {
         val second = Discovery.merge(first + sp("2", "upnp-b", SpeakerProtocol.UPNP))
         assertEquals(first.map { it.udn }, second.map { it.udn })
     }
+
+    /** A television with Cast built in must not stream to itself. */
+    @Test
+    fun theDeviceItselfIsNoSpeaker() {
+        fun cast(ip: String) = Speaker("TV", ip, "cast:$ip", "Chromecast", SpeakerProtocol.CAST, "8009")
+        val found = listOf(cast("192.168.1.5"), cast("192.168.1.6"))
+        assertEquals(listOf("192.168.1.6"), Discovery.withoutMyself(found, setOf("127.0.0.1", "192.168.1.5")).map { it.ip })
+        assertEquals(found, Discovery.withoutMyself(found, emptySet()))
+    }
 }

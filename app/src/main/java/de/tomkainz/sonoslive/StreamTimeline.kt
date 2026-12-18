@@ -14,6 +14,10 @@ package de.tomkainz.sonoslive
  *   [slackMs] behind: that audio is lost, the silence goes in at once.
  * - No audio at all for [graceMs]: the source is gone. Silence for the whole gap at once,
  *   then in real time until audio returns.
+ * - Somebody listens and no audio has come at all yet ([begin], [sourceChanges]): silence in
+ *   real time from the first moment. A speaker that is given a second in store and then
+ *   nothing for 1.2 s has used it up before the first note: on 15.12. and 16.12.2026 the
+ *   Play:1 hung up 14 s after such a start, three times out of three.
  * - Late audio after that would put the stream ahead of real time. Up to [aheadMs] is kept
  *   (the speaker just has more buffered); beyond that, audio is dropped down to half of it,
  *   so the delay cannot keep growing.
@@ -41,6 +45,16 @@ class StreamTimeline(
     private var resumedMs = createdMs
     private var trimming = false
 
+    /** The source has delivered something since it was started or changed. */
+    private var heard = false
+
+    /** The stream runs, but its source has not delivered anything yet: silence stands in. */
+    val waiting get() = startMs >= 0 && !heard
+
+    /** Silence sent while [waiting]; not counted in [silenceFrames], nothing was missing. */
+    var leadFrames = 0L
+        private set
+
     /** Everything that went out: audio and silence. */
     var sentFrames = 0L
         private set
@@ -63,10 +77,23 @@ class StreamTimeline(
     /** No audio for at least [graceMs]: silence is going out in its place. */
     fun sourceGone(nowMs: Long) = nowMs - lastAudioMs >= graceMs
 
+    /** Somebody listens now: from here on the stream keeps real time, with or without audio. */
+    fun begin(nowMs: Long) {
+        if (startMs >= 0) return
+        startMs = nowMs
+        startFrames = 0
+    }
+
+    /** Another source takes over: until it delivers, silence goes out at once instead of after a wait. */
+    fun sourceChanges() {
+        heard = false
+    }
+
     /** Audio arrived. Returns how many of its frames to send; the rest would run too far ahead. */
     fun onAudio(frames: Int, nowMs: Long): Int {
         if (nowMs - lastAudioMs > GAP_MS) resumedMs = nowMs
         lastAudioMs = nowMs
+        heard = true
         if (startMs < 0) {
             startMs = nowMs
             startFrames = 0
@@ -86,7 +113,7 @@ class StreamTimeline(
     /** Silence to send now, in frames; counted as sent. Call it every tick. */
     fun silenceDue(nowMs: Long): Long {
         if (startMs < 0) {
-            // Waiting for the first audio is not a gap; from here on, silence in real time.
+            // Nobody listens and nothing has come: not a gap.
             if (nowMs - lastAudioMs < graceMs) return 0
             startMs = nowMs
             startFrames = 0
@@ -96,7 +123,7 @@ class StreamTimeline(
         if (behind <= 0) return 0
         val flowing = nowMs - lastAudioMs <= GAP_MS
         var due = when {
-            sourceGone(nowMs) -> behind
+            !heard || sourceGone(nowMs) -> behind
             behind <= frames(slackMs) -> 0
             flowing && nowMs - resumedMs >= settleMs -> behind
             else -> 0
@@ -110,7 +137,7 @@ class StreamTimeline(
             due = frames(maxFillMs)
         }
         sentFrames += due
-        silenceFrames += due
+        if (heard) silenceFrames += due else leadFrames += due
         return due
     }
 }

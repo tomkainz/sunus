@@ -14,8 +14,8 @@ android {
         // AudioPlaybackCapture exists from Android 10
         minSdk = 29
         targetSdk = 37
-        versionCode = 33
-        versionName = "1.6-beta"
+        versionCode = 57
+        versionName = "2.0-beta"
     }
 
     // The key and its password are only stored locally, not in the repository:
@@ -57,6 +57,11 @@ android {
     }
 
     packaging {
+        // The code is stored compressed in the APK: it is a third the size that way. The
+        // capture helper, which app_process starts straight from the APK, loads it all the same.
+        dex {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
             excludes += "META-INF/*.kotlin_module"

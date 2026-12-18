@@ -16,7 +16,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import java.io.IOException
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -40,7 +48,19 @@ class LiveService : Service() {
     @Volatile
     private var driver: SpeakerDriver? = null
 
-    private var standardMode = false
+    /** What the running stream carries. */
+    private var source = CaptureMode.STANDARD
+        set(value) {
+            field = value
+            AppState.source.value = value
+        }
+
+    /** The speakers that play along with the selected one. */
+    @Volatile
+    private var extras: ExtraOutputs? = null
+    private val watchers = mutableListOf<Job>()
+    private var netWatch: NetWatch? = null
+    private val volumeKeys by lazy { VolumeKeys(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -55,22 +75,38 @@ class LiveService : Service() {
                 stopEverything()
                 return START_NOT_STICKY
             }
+            // From the notification, while the player is what the stream carries.
+            ACTION_PLAYER_TOGGLE, ACTION_PLAYER_NEXT -> {
+                if (server != null && source == CaptureMode.PLAYER) {
+                    if (intent.action == ACTION_PLAYER_NEXT) Player.next() else Player.toggle(this)
+                } else if (server == null) stopSelf()
+                return START_NOT_STICKY
+            }
         }
 
         // Already streaming (double tap, second consent): keep the running
         // stream. startForeground is still due after startForegroundService.
-        if (server != null) {
-            startInForeground(standard = standardMode)
+        val modeName = intent?.getStringExtra(EXTRA_MODE) ?: AppState.mode.value.name
+        val mode = runCatching { CaptureMode.valueOf(modeName) }.getOrDefault(AppState.mode.value)
+        server?.let { running ->
+            // Something else is to go into the running stream (the player instead of the phone's
+            // sound, or the other way round): the speakers stay on it, only the source changes.
+            if (mode != source) {
+                AppState.log("Source: $source -> $mode")
+                running.sourceChanges()
+                stopSource(next = mode)
+                source = mode
+                startInForeground(mode)
+                if (!startSource(mode, intent, running)) stopEverything()
+            } else startInForeground(mode)
             return START_NOT_STICKY
         }
 
         Diagnose.beginSession()
-        val modeName = intent?.getStringExtra(EXTRA_MODE) ?: AppState.mode.value.name
-        val mode = runCatching { CaptureMode.valueOf(modeName) }.getOrDefault(AppState.mode.value)
-        standardMode = mode == CaptureMode.STANDARD
+        source = mode
         restoreLeftoverVolume(this)
 
-        startInForeground(standard = standardMode)
+        startInForeground(mode)
         acquireWifiLock()
 
         val speaker = AppState.selected.value
@@ -96,6 +132,8 @@ class LiveService : Service() {
             return START_NOT_STICKY
         }
         server = srv
+        srv.processor = Sound.processor
+        Sound.settings.value.takeIf { it.filters().isNotEmpty() }?.let { AppState.log("Sound: ${Sound.describe(it)}") }
 
         // For the emulator, the stream address can be set by hand
         // (the Sonos only reaches the emulator through host port forwarding).
@@ -115,46 +153,102 @@ class LiveService : Service() {
         if (AppState.streamBaseOverride.value.isBlank()) {
             srv.allowPeer = { peer ->
                 val active = driver
-                active != null && active.pullsStream && (peer == speaker.ip || active.allowsPeer(peer))
+                (active != null && active.pullsStream && (peer == speaker.ip || active.allowsPeer(peer))) ||
+                    extras?.allows(peer) == true
             }
         }
+        srv.delayMs = { peer -> AppState.delayForPeer(peer) }
+        srv.reserveMs = { AppState.reserveMs.value }
+        AppState.log("Stream: ${AppState.reserveMs.value} ms in store at the speaker")
 
         // If capture ends by itself, end the service too instead of showing
+        if (!startSource(mode, intent, srv)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        AppState.running.value = true
+        if (!MainActivity.visible && (SunusWidget.present(this) || Sound.perApp.value)) NowPlaying.start(this)
+        // While the stream runs the volume keys belong to the speakers, if the user wants that.
+        watchers += AppState.scope.launch {
+            AppState.volumeKeys.collect { on ->
+                handler.post { if (on && AppState.running.value) volumeKeys.start() else volumeKeys.stop() }
+            }
+        }
+        // The notification names the player's title and follows it.
+        watchers += AppState.scope.launch {
+            combine(Player.active, Player.index, Player.playing, Player.queue) { _, _, _, _ -> Unit }.drop(1).collect {
+                handler.post {
+                    if (server != null) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+                }
+            }
+        }
+        cutHere = false
+        addressPending = false
+        hurryUntil = 0
+        srv.onCut = { here -> handler.post { hurry(here) } }
+        netWatch = NetWatch(this) { handler.post { networkChanged() } }.also { it.start() }
+        pointSpeakerAtStream()
+        playAlong(stream, speaker)
+        startWatchdog()
+        // Not sticky: after a crash the system would restart the service without
+        // the capture consent, and it would only send silence.
+        return START_NOT_STICKY
+    }
+
+    /** Lets [mode] feed [srv]. False if it cannot; the reason is already reported. */
+    private fun startSource(mode: CaptureMode, intent: Intent?, srv: LiveStreamServer): Boolean {
+        if (mode == CaptureMode.PLAYER) {
+            AppState.status.value = getString(R.string.status_live_player)
+            Player.attach(srv)
+            return true
+        }
+        if (mode == CaptureMode.ANNOUNCE) {
+            // Nothing to feed: the stream keeps itself going with silence, the message is laid over it.
+            AppState.status.value = getString(R.string.status_live_announce)
+            return true
+        }
         // "Live" while only silence goes out. The error is already reported.
         if (mode == CaptureMode.ALL_APPS) warnIfMediaVolumeLow()
 
         val eng = CaptureEngine(this, srv) { handler.post { if (engine != null) stopEverything() } }
         engine = eng
 
-        when (mode) {
-            CaptureMode.STANDARD -> {
-                val proj = buildProjection(intent)
-                if (proj == null) {
-                    Diagnose.fail(this, Diagnose.Code.S3)
-                    stopSelf()
-                    return START_NOT_STICKY
+        if (mode == CaptureMode.STANDARD) {
+            val proj = buildProjection(intent)
+            if (proj == null) {
+                Diagnose.fail(this, Diagnose.Code.S3)
+                return false
+            }
+            projection = proj
+            proj.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    // Not when the service itself has let go of it to change the source.
+                    handler.post { if (projection === proj) stopEverything() }
                 }
-                projection = proj
-                proj.registerCallback(object : MediaProjection.Callback() {
-                    override fun onStop() {
-                        handler.post { stopEverything() }
-                    }
-                }, handler)
-                if (AppState.muteLocal.value) muteMusicStream()
-                eng.startStandard(proj)
-            }
-            CaptureMode.ALL_APPS -> {
-                // REMOTE_SUBMIX mutes the phone anyway.
-                eng.startAllApps()
-            }
+            }, handler)
+            if (AppState.muteLocal.value) muteMusicStream()
+            eng.startStandard(proj)
+        } else {
+            // REMOTE_SUBMIX mutes the phone anyway.
+            eng.startAllApps()
         }
+        return true
+    }
 
-        AppState.running.value = true
-        pointSpeakerAtStream()
-        startWatchdog()
-        // Not sticky: after a crash the system would restart the service without
-        // the capture consent, and it would only send silence.
-        return START_NOT_STICKY
+    /** Ends what feeds the stream; the stream and the speakers stay. [next] is what feeds it from now on. */
+    private fun stopSource(next: CaptureMode) {
+        // The player goes on if it is the one to take over (it has just been told what to play);
+        // if the phone's own sound takes over, it has stopped.
+        Player.detach(keepPlaying = next == CaptureMode.PLAYER)
+        // Nobody would hear a wish while the stream carries something else.
+        if (next != CaptureMode.PLAYER) Jukebox.stop()
+        engine?.stop()
+        engine = null
+        val old = projection
+        projection = null
+        runCatching { old?.stop() }
+        restoreMusicStream()
     }
 
     override fun onDestroy() {
@@ -205,12 +299,51 @@ class LiveService : Service() {
 
     private fun wayKey(speaker: Speaker) = "way.${speaker.ip}"
 
+    /**
+     * Starts the speakers that play along, and follows what is chosen while the stream
+     * runs: a speaker added or taken away, or held back by another amount. A slider
+     * sends many values, so a change counts once it has rested for a moment.
+     */
+    @OptIn(FlowPreview::class)
+    private fun playAlong(stream: StreamEndpoint, main: Speaker) {
+        val outputs = ExtraOutputs(this, stream)
+        extras = outputs
+        outputs.apply(main, AppState.extras.value, AppState.delays.value)
+        watchers += AppState.scope.launch {
+            combine(AppState.extras, AppState.delays.debounce(700)) { speakers, delays -> speakers to delays }
+                .collect { (speakers, delays) -> outputs.apply(main, speakers, delays) }
+        }
+        watchers += AppState.scope.launch {
+            AppState.delays.map { it[main.udn] ?: 0 }.distinctUntilChanged().drop(1).debounce(700).collect { restartMain() }
+        }
+    }
+
+    /** The main speaker is to be held back by another amount: that only takes hold in a new connection. */
+    private fun restartMain() {
+        val stream = endpoint ?: return
+        val to = playingTo ?: return
+        if (!AppState.running.value || !speakerBusy.compareAndSet(false, true)) return
+        try {
+            AppState.log("Delay changed, pointing the speaker at the stream again")
+            driver?.let { previous -> runCatching { previous.stop() } }
+            val fresh = SpeakerDrivers.driver(this, to, mainDelay())
+            driver = fresh
+            fresh.start(stream)
+        } catch (e: Exception) {
+            AppState.log("Restart for the delay failed: ${e.javaClass.simpleName}: ${e.message}")
+        } finally {
+            speakerBusy.set(false)
+        }
+    }
+
+    private fun mainDelay() = AppState.selected.value?.let { AppState.delayOf(it) } ?: 0
+
     /** One way after the other, until one has been told to play. Runs off the main thread. */
     private fun tryNextWay() {
         val stream = endpoint ?: return
         while (AppState.running.value) {
             val candidate = untried.removeFirstOrNull() ?: break
-            val attempt = SpeakerDrivers.driver(this, candidate)
+            val attempt = SpeakerDrivers.driver(this, candidate, mainDelay())
             driver?.let { previous -> runCatching { previous.stop() } }
             driver = attempt
             playingTo = candidate
@@ -258,60 +391,166 @@ class LiveService : Service() {
         handler.postDelayed(object : Runnable {
             override fun run() {
                 if (!AppState.running.value) return
+                val endsAt = SonosCenter.streamEndsAt
+                if (endsAt in 1..System.currentTimeMillis()) {
+                    AppState.log("Sleep timer: stopping the stream")
+                    stopEverything()
+                    return
+                }
+                val quietLimit = AppState.quietStopMin.value
+                if (quietLimit > 0 && source.captures && (server?.quietMs() ?: 0) >= quietLimit * 60_000L) {
+                    AppState.log("Nothing to hear for $quietLimit min: stopping the stream")
+                    stopEverything()
+                    // After the stop, which clears nothing but would be followed by "ready".
+                    AppState.message.value = getString(R.string.msg_quiet_stop, quietLimit)
+                    return
+                }
                 // Once a minute, so the log shows how things went before something breaks.
                 if (++ticks % 24 == 0) AppState.log("Stream: ${server?.stats()}. ${deviceState()}")
-                val target = driver
-                val stream = endpoint
-                if (target != null && stream != null && speakerBusy.compareAndSet(false, true)) {
-                    AppState.scope.launch {
-                        try {
-                            val check = target.check(stream)
-                            lastCheckError = ""
-                            when (check) {
-                                is SpeakerCheck.Fine -> {
-                                    if (check.state.isNotEmpty() && check.state != lastSpeakerState) {
-                                        lastSpeakerState = check.state
-                                        AppState.log("Speaker state: ${check.state}")
-                                    }
-                                    if (check.state == "PLAYING" && ++playingChecks == WAY_PROVEN_CHECKS) {
-                                        playingTo?.let { Remembered(this@LiveService).set(wayKey(it), it.protocol.name) }
-                                    }
-                                }
-                                is SpeakerCheck.Restart -> {
-                                    lastSpeakerState = ""
-                                    AppLog.append("Pointing the speaker at the stream again: ${check.reason}")
-                                    target.start(stream)
-                                }
-                                SpeakerCheck.Left -> {
-                                    AppState.log("The speaker left the stream for another source, stopping")
-                                    // Someone switched source: end the stream, but do not
-                                    // stop the speaker, it is playing the new source now.
-                                    driver = null
-                                    handler.post { stopEverything() }
-                                }
-                                is SpeakerCheck.Failed -> {
-                                    AppState.log("Speaker failed: ${check.reason}")
-                                    noteFailure(check.cause ?: IOException(check.reason), target)
-                                    lastSpeakerState = ""
-                                    playingChecks = 0
-                                    tryNextWay()
-                                }
-                            }
-                        } catch (e: Exception) {
-                            // Next round tries again. The first failure in a row is worth a line:
-                            // the phone cannot reach the speaker.
-                            val error = "${e.javaClass.simpleName}: ${e.message}"
-                            if (error != lastCheckError) AppState.log("Speaker check failed: $error")
-                            lastCheckError = error
-                        } finally {
-                            speakerBusy.set(false)
-                        }
-                    }
-                }
+                extras?.check()
+                checkSpeaker()
                 handler.postDelayed(this, 2500)
             }
         }, 2500)
     }
+
+    /** Network. Leaves nothing playing if the stream was switched off in the meantime. */
+    private fun pointAgain(target: SpeakerDriver, stream: StreamEndpoint) {
+        if (driver !== target) return
+        server?.endUnheard()
+        if (driver !== target) return
+        target.start(stream)
+        if (driver !== target) runCatching { target.stop() }
+    }
+
+    /** Asks the speaker how it is doing, off the main thread and one at a time. */
+    private fun checkSpeaker() {
+        val target = driver
+        val stream = endpoint
+        if (target != null && stream != null && speakerBusy.compareAndSet(false, true)) {
+            AppState.scope.launch {
+                try {
+                    if (addressPending) {
+                        pointAgain(target, stream)
+                        addressPending = false
+                        cutHere = false
+                        return@launch
+                    }
+                    val check = target.check(stream)
+                    // Switched off, or to another speaker, while this one was being asked.
+                    if (driver !== target) return@launch
+                    lastCheckError = ""
+                    when (check) {
+                        is SpeakerCheck.Fine -> if (cutHere && target.pullsStream && !check.state.startsWith("PAUSED") && server?.mainIsFetching() == false) {
+                            // It still plays what it has in store, but nothing follows on the old connection.
+                            AppState.log("The connection broke off here, pointing the speaker at the stream again (${check.state})")
+                            lastSpeakerState = ""
+                            pointAgain(target, stream)
+                            cutHere = false
+                        } else {
+                            if (check.state.isNotEmpty() && check.state != lastSpeakerState) {
+                                lastSpeakerState = check.state
+                                AppState.log("Speaker state: ${check.state}")
+                            }
+                            if (check.state == "PLAYING" && ++playingChecks == WAY_PROVEN_CHECKS) {
+                                playingTo?.let { Remembered(this@LiveService).set(wayKey(it), it.protocol.name) }
+                            }
+                        }
+                        is SpeakerCheck.Restart -> {
+                            lastSpeakerState = ""
+                            AppLog.append("Pointing the speaker at the stream again: ${check.reason}")
+                            pointAgain(target, stream)
+                            cutHere = false
+                        }
+                        SpeakerCheck.Left -> {
+                            AppState.log("The speaker left the stream for another source, stopping")
+                            // Someone switched source: end the stream, but do not
+                            // stop the speaker, it is playing the new source now.
+                            driver = null
+                            handler.post { stopEverything() }
+                        }
+                        is SpeakerCheck.Failed -> {
+                            AppState.log("Speaker failed: ${check.reason}")
+                            noteFailure(check.cause ?: IOException(check.reason), target)
+                            lastSpeakerState = ""
+                            playingChecks = 0
+                            tryNextWay()
+                        }
+                    }
+                } catch (e: Exception) {
+                    // Next round tries again. The first failure in a row is worth a line:
+                    // the phone cannot reach the speaker.
+                    val error = "${e.javaClass.simpleName}: ${e.message}"
+                    if (error != lastCheckError) AppState.log("Speaker check failed: $error")
+                    lastCheckError = error
+                } finally {
+                    speakerBusy.set(false)
+                }
+            }
+        }
+    }
+
+    /** Android ended the speaker's connection, and it has not been pointed at the stream again since. */
+    @Volatile
+    private var cutHere = false
+    private var hurryUntil = 0L
+
+    /**
+     * A connection broke off: every moment until the speaker is back is silence, so the
+     * watchdog's next round is not waited for. [here]: see [LiveStreamServer.onCut].
+     */
+    private fun hurry(here: Boolean) {
+        if (!AppState.running.value) return
+        if (here) cutHere = true
+        val now = SystemClock.elapsedRealtime()
+        val waiting = now < hurryUntil
+        hurryUntil = now + HURRY_MS
+        if (!waiting) handler.postDelayed(hurried, 150)
+    }
+
+    private val hurried = object : Runnable {
+        override fun run() {
+            if (!AppState.running.value) return
+            if (server?.mainIsFetching() == true || SystemClock.elapsedRealtime() >= hurryUntil) {
+                hurryUntil = 0
+                return
+            }
+            extras?.check()
+            checkSpeaker()
+            handler.postDelayed(this, 400)
+        }
+    }
+
+    /**
+     * The phone's networks changed. With another address the stream is somewhere else now:
+     * the speakers have to be told, or they would knock at the old address.
+     */
+    private fun networkChanged() {
+        val old = endpoint ?: return
+        val speaker = AppState.selected.value ?: return
+        val srv = server ?: return
+        if (!AppState.running.value || AppState.streamBaseOverride.value.isNotBlank()) return
+        // None on the Wi-Fi: it is gone for now. The next change brings the new one.
+        val ip = Net.localIp(this, speaker.ip, orAny = false) ?: return
+        if (ip == old.localIp) return
+        if (!speakerBusy.compareAndSet(false, true)) {
+            handler.postDelayed({ networkChanged() }, 400)
+            return
+        }
+        val moved = StreamEndpoint("http://$ip:${srv.port}", srv, ip)
+        AppState.log("Network: the stream moves from ${old.localIp} to $ip")
+        endpoint = moved
+        AppState.streamUrl.value = moved.url
+        // What the speaker has until it is told is the old address, not "another source".
+        addressPending = true
+        extras?.moveTo(moved, speaker, AppState.extras.value, AppState.delays.value)
+        speakerBusy.set(false)
+        checkSpeaker()
+    }
+
+    /** The speaker does not know the stream's new address yet. */
+    @Volatile
+    private var addressPending = false
 
     private fun deviceState(): String {
         val power = getSystemService(android.os.PowerManager::class.java)
@@ -374,8 +613,20 @@ class LiveService : Service() {
 
     private fun stopInternals() {
         AppState.running.value = false
+        AppState.source.value = null
         AppState.status.value = getString(R.string.status_ready)
+        Jukebox.stop()
+        if (!MainActivity.visible) NowPlaying.stop()
+        SonosCenter.streamStopped()
+        RoomTuning.cancel()
         handler.removeCallbacksAndMessages(null)
+        watchers.forEach { it.cancel() }
+        watchers.clear()
+        volumeKeys.stop()
+        netWatch?.stop()
+        netWatch = null
+        extras?.stop()
+        extras = null
         // Network: not on the main thread, where it would fail silently.
         driver?.let { target ->
             AppState.scope.launch {
@@ -387,6 +638,7 @@ class LiveService : Service() {
         driver = null
         endpoint = null
         playingTo = null
+        Player.detach()
         engine?.stop()
         engine = null
         server?.stop()
@@ -415,7 +667,8 @@ class LiveService : Service() {
      * [CAPTURE_VIDEO_OUTPUT, android:project_media]") and the app crashes.
      * All apps mode has no projection, so connectedDevice is enough there.
      */
-    private fun startInForeground(standard: Boolean) {
+    private fun startInForeground(mode: CaptureMode) {
+        val standard = mode == CaptureMode.STANDARD
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 29) {
             val type = if (standard) {
@@ -438,14 +691,28 @@ class LiveService : Service() {
             this, 1, Intent(this, LiveService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notif_live_text))
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_logo)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, getString(R.string.notif_stop), stop).build())
             .setOngoing(true)
-            .build()
+            .setOnlyAlertOnce(true)
+        // The player's title with pause and next; otherwise only that the phone's sound is on the speaker.
+        val track = Player.current.takeIf { source == CaptureMode.PLAYER }
+        if (track != null) {
+            fun player(code: Int, action: String) = PendingIntent.getService(
+                this, code, Intent(this, LiveService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE
+            )
+            val playing = Player.playing.value
+            builder.setContentTitle(track.title)
+                .setContentText(listOf(track.artist, AppState.selected.value?.room.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "))
+                .addAction(Notification.Action.Builder(
+                    null, getString(if (playing) R.string.now_pause else R.string.now_play), player(2, ACTION_PLAYER_TOGGLE)
+                ).build())
+                .addAction(Notification.Action.Builder(null, getString(R.string.now_next), player(3, ACTION_PLAYER_NEXT)).build())
+        } else {
+            builder.setContentTitle(getString(R.string.app_name)).setContentText(getString(R.string.notif_live_text))
+        }
+        return builder.addAction(Notification.Action.Builder(null, getString(R.string.notif_stop), stop).build()).build()
     }
 
     private fun createChannel() {
@@ -480,11 +747,16 @@ class LiveService : Service() {
 
         const val ACTION_START = "de.tomkainz.sonoslive.START"
         const val ACTION_STOP = "de.tomkainz.sonoslive.STOP"
+        const val ACTION_PLAYER_TOGGLE = "de.tomkainz.sonoslive.PLAYER_TOGGLE"
+        const val ACTION_PLAYER_NEXT = "de.tomkainz.sonoslive.PLAYER_NEXT"
         const val EXTRA_MODE = "mode"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
         private const val KEY_SAVED_VOLUME = "savedMusicVolume"
         private const val KEY_VOLUME_HINT_SEEN = "volumeHintSeen"
+
+        /** How long after a break the speaker is asked more often than usual. */
+        private const val HURRY_MS = 12_000L
 
         /** After about half a minute of playing, this way counts as the one for this device. */
         private const val WAY_PROVEN_CHECKS = 12
@@ -515,6 +787,22 @@ class LiveService : Service() {
             val intent = Intent(context, LiveService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_MODE, CaptureMode.ALL_APPS.name)
+            context.startForegroundService(intent)
+        }
+
+        /** The stream carries the app's own player: nothing to ask, nothing to pair. */
+        fun startPlayer(context: Context) {
+            val intent = Intent(context, LiveService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_MODE, CaptureMode.PLAYER.name)
+            context.startForegroundService(intent)
+        }
+
+        /** A stream for nothing but an announcement. */
+        fun startAnnouncement(context: Context) {
+            val intent = Intent(context, LiveService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_MODE, CaptureMode.ANNOUNCE.name)
             context.startForegroundService(intent)
         }
 

@@ -18,6 +18,22 @@ Sunus contains the following third-party software. The full license
 texts are included in this app.
 
 
+Inter 4.1 (typeface, cut down to the weights and scripts used)
+https://rsms.me/inter/
+Copyright (c) 2016 The Inter Project Authors
+SIL Open Font License 1.1 (OFL-1.1.txt).
+
+Jersey 10 (typeface, cut down to the scripts used and scaled)
+https://github.com/scfried/soft-type-jersey
+Copyright 2023 The Soft Type Project Authors
+SIL Open Font License 1.1 (OFL-1.1.txt).
+
+Phosphor Icons 2.1.1
+https://phosphoricons.com
+Copyright (c) 2023 Phosphor Icons
+MIT License (text below, the same as for libadb-android's PRNGFixes).
+
+
 libadb-android 3.1.1
 https://github.com/MuntashirAkon/libadb-android
 Copyright 2021 Muntashir Al-Islam
@@ -140,7 +156,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ----------------------------------------------------------------------
-MIT License (libadb-android PRNGFixes, fiat-crypto, Bouncy Castle)
+MIT License (Phosphor Icons, libadb-android PRNGFixes, fiat-crypto, Bouncy Castle)
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the

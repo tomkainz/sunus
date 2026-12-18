@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Party</title>
+<style>
+:root { --bg:#1b1c1e; --light:#363b41; --card:linear-gradient(135deg,rgba(255,255,255,.15),rgba(255,255,255,.08)); --high:rgba(255,255,255,.18); --line:rgba(255,255,255,.2); --ink:#f6f7f9; --soft:#c6c9ce; --on:#17181a; }
+@media (prefers-color-scheme: light) {
+  :root { --bg:#e3e6ea; --light:#f8f9fb; --card:linear-gradient(135deg,rgba(255,255,255,.82),rgba(255,255,255,.58)); --high:rgba(32,38,46,.12); --line:rgba(32,38,46,.16); --ink:#17181a; --soft:#505359; --on:#fff; }
+}
+* { box-sizing:border-box; margin:0; }
+html { background:var(--bg); }
+body::before { content:""; position:fixed; inset:0; z-index:-1; background:radial-gradient(90vmin at 20% 5%,var(--light),transparent),radial-gradient(80vmin at 98% 45%,var(--light),transparent); }
+body { color:var(--ink); font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;
+  max-width:560px; margin:0 auto; padding:max(20px,env(safe-area-inset-top)) 16px 40px; -webkit-text-size-adjust:100%; }
+h1 { font-size:30px; letter-spacing:-.4px; line-height:1.2; }
+h2 { font-size:20px; margin:28px 0 10px 4px; }
+.lead { color:var(--soft); margin:4px 0 18px; font-size:15px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:22px; padding:14px; }
+.now { display:flex; align-items:center; gap:14px; }
+.pic { width:52px; height:52px; border-radius:10px; background:var(--high); flex:none; object-fit:cover; display:grid; place-items:center; color:var(--soft); font-size:22px; }
+.now .pic { width:68px; height:68px; }
+.txt { min-width:0; flex:1; }
+.t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.a { color:var(--soft); font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.small { color:var(--soft); font-size:13px; }
+.row { display:flex; align-items:center; gap:12px; padding:8px 4px; }
+.row + .row { border-top:1px solid var(--line); }
+button { font:inherit; font-weight:600; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:999px;
+  min-height:44px; min-width:52px; padding:0 16px; cursor:pointer; flex:none; touch-action:manipulation; }
+button.on { background:var(--ink); color:var(--on); border-color:var(--ink); }
+button:disabled { opacity:.45; }
+button:focus-visible, input:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+input { font:inherit; width:100%; height:52px; border-radius:16px; border:1px solid var(--line); background:var(--card); color:var(--ink); padding:0 18px; -webkit-appearance:none; }
+input::placeholder { color:var(--soft); }
+#note { position:fixed; left:16px; right:16px; bottom:max(20px,env(safe-area-inset-bottom)); margin:0 auto; max-width:528px; background:var(--ink); color:var(--on);
+  border-radius:16px; padding:14px 18px; text-align:center; font-weight:600; opacity:0; transform:translateY(12px); transition:.2s; pointer-events:none; }
+#note.show { opacity:1; transform:none; }
+@media (prefers-reduced-motion: reduce) { #note { transition:none; } }
+.empty { color:var(--soft); padding:10px 4px; }
+</style>
+</head>
+<body>
+<h1 id="head"></h1>
+<p class="lead" id="lead"></p>
+<section class="card now" id="now" aria-live="polite"></section>
+<h2 id="wishHead"></h2>
+<section class="card" id="wishes"></section>
+<h2 id="searchHead"></h2>
+<input id="q" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search">
+<section id="found" style="margin-top:12px"></section>
+<div id="note" role="status"></div>
+<script>
+"use strict";
+const DE = {
+  head:"Was willst du hören?", lead:"Such dir einen Titel aus, er läuft gleich auf den Lautsprechern.",
+  now:"Läuft gerade", nothing:"Noch läuft nichts", wishes:"Als Nächstes", none:"Noch keine Wünsche. Mach den Anfang!",
+  search:"Musik", ph:"Titel, Interpret oder Album", wish:"Wünschen", wished:"Gewünscht", nofind:"Nichts gefunden.",
+  more:n=>"und "+n+" weitere. Such genauer.", vote:"Will ich auch", ADDED:"Kommt auf die Liste.", VOTED:"Deine Stimme zählt.",
+  ALREADY:"Ist schon dabei.", TOO_MANY:n=>n===1?"Ein Wunsch auf einmal. Wart, bis er läuft.":n+" Wünsche auf einmal. Wart, bis einer läuft.",
+  FULL:"Die Liste ist voll.", gone:"Die Party ist vorbei oder du bist nicht mehr im WLAN."
+};
+const EN = {
+  head:"What do you want to hear?", lead:"Pick a title, it will play on the speakers soon.",
+  now:"Now playing", nothing:"Nothing playing yet", wishes:"Up next", none:"No wishes yet. Make a start!",
+  search:"Music", ph:"Title, artist or album", wish:"Wish", wished:"Wished", nofind:"Nothing found.",
+  more:n=>"and "+n+" more. Search more precisely.", vote:"Me too", ADDED:"It is on the list.", VOTED:"Your vote counts.",
+  ALREADY:"It is on already.", TOO_MANY:n=>n===1?"One wish at a time. Wait until it plays.":n+" wishes at a time. Wait until one plays.",
+  FULL:"The list is full.", gone:"The party is over, or you have left the Wi-Fi."
+};
+const de = (navigator.language || "en").toLowerCase().startsWith("de"), T = de ? DE : EN;
+const $ = id => document.getElementById(id);
+document.documentElement.lang = de ? "de" : "en";
+$("head").textContent = T.head; $("lead").textContent = T.lead; $("wishHead").textContent = T.wishes;
+$("searchHead").textContent = T.search; $("q").placeholder = T.ph; $("q").setAttribute("aria-label", T.ph);
+let state = { now:null, wishes:[] }, titles = null, total = 0, lost = 0, timer, asked = 0;
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function pic(t) {
+  const i = el("img", "pic"); i.alt = ""; i.loading = "lazy"; i.src = "cover?id=" + encodeURIComponent(t.id);
+  i.onerror = () => i.replaceWith(el("div", "pic", "♪")); return i;
+}
+function txt(t, over) {
+  const d = el("div", "txt"); if (over) d.append(el("div", "small", over));
+  d.append(el("div", "t", t.title)); if (t.artist) d.append(el("div", "a", t.artist)); return d;
+}
+function note(text) { const n = $("note"); n.textContent = text; n.className = "show"; clearTimeout(timer); timer = setTimeout(() => n.className = "", 2600); }
+
+let shownNow = null, shownWishes = null;
+function show() {
+  const now = state.now, key = now ? now.id : "";
+  if (key !== shownNow) { shownNow = key; $("now").replaceChildren(...(now ? [pic(now), txt(now, T.now)] : [el("div", "pic", "♪"), el("div", "a", T.nothing)])); }
+  const list = JSON.stringify(state.wishes);
+  if (list !== shownWishes) {
+    shownWishes = list;
+    $("wishes").replaceChildren(...(state.wishes.length ? state.wishes.map(w => {
+      const r = el("div", "row"), b = el("button", w.mine ? "on" : "", "♥ " + w.votes);
+      b.setAttribute("aria-label", T.vote + ": " + w.title); b.setAttribute("aria-pressed", w.mine);
+      b.onclick = () => post("vote", w.id); r.append(pic(w), txt(w), b); return r;
+    }) : [el("div", "empty", T.none)]));
+    results();
+  }
+}
+function results() {
+  if (!titles) return;
+  const wished = new Set(state.wishes.filter(w => w.mine).map(w => w.id));
+  const rows = titles.map(t => {
+    const r = el("div", "row"), has = wished.has(t.id), b = el("button", has ? "on" : "", has ? T.wished : T.wish);
+    b.disabled = has; b.setAttribute("aria-label", b.textContent + ": " + t.title); b.onclick = () => { b.disabled = true; post("wish", t.id).finally(() => b.disabled = false); };
+    r.append(pic(t), txt(t), b); return r;
+  });
+  if (!titles.length) rows.push(el("div", "empty", T.nofind));
+  else if (total > titles.length) rows.push(el("div", "empty", T.more(total - titles.length)));
+  $("found").replaceChildren(...rows);
+}
+async function get(path, options) {
+  const a = await fetch(path, options); if (!a.ok) throw new Error(a.status); return a.json();
+}
+async function post(what, id) {
+  try {
+    const a = await get(what + "?id=" + encodeURIComponent(id), { method:"POST" });
+    state = a; shownWishes = null; show();
+    if (a.answer) note(typeof T[a.answer] === "function" ? T[a.answer](a.limit) : T[a.answer]);
+  } catch (e) { note(T.gone); }
+}
+async function refresh() {
+  try { state = await get("state"); lost = 0; show(); } catch (e) { if (++lost === 3) note(T.gone); }
+}
+async function search() {
+  const mine = ++asked;
+  try { const a = await get("search?q=" + encodeURIComponent($("q").value)); if (mine !== asked) return; titles = a.titles; total = a.total; results(); } catch (e) { note(T.gone); }
+}
+let typing; $("q").oninput = () => { clearTimeout(typing); typing = setTimeout(search, 250); };
+show(); refresh(); search();
+setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

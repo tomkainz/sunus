@@ -10,11 +10,12 @@ import de.tomkainz.sonoslive.StreamEndpoint
 import java.io.IOException
 
 /** An AirPlay speaker: unlike the others, it is sent the audio instead of fetching it. */
-class AirPlayDriver(private val speaker: Speaker) : SpeakerDriver {
+class AirPlayDriver(private val speaker: Speaker, private val delayMs: Int = 0) : SpeakerDriver {
 
     override val pullsStream get() = false
 
     private val port get() = speaker.address.toIntOrNull() ?: DEFAULT_PORT
+    private val key = key(speaker)
 
     @Volatile
     private var session: AirPlaySession? = null
@@ -32,9 +33,10 @@ class AirPlayDriver(private val speaker: Speaker) : SpeakerDriver {
     private var startedAt = 0L
 
     init {
-        // What was chosen for another speaker must not carry over.
-        desiredVolume = null
-        desiredMute = false
+        // What was chosen in an earlier stream must not carry over: the speaker may have been
+        // set from elsewhere since.
+        desiredVolume.remove(key)
+        desiredMute.remove(key)
     }
 
     override fun start(stream: StreamEndpoint) {
@@ -82,12 +84,13 @@ class AirPlayDriver(private val speaker: Speaker) : SpeakerDriver {
         AppState.log("AirPlay ${speaker.ip}:$target: connecting, $mode")
         val s = AirPlaySession(speaker.ip, target, mode)
         session = s
-        val sender = AirPlayStreamer(speaker.ip)
+        val sender = AirPlayStreamer(speaker.ip, stream.server.epochNanos, delayMs)
         streamer = sender
+        sender.answerTime()
         s.setup(sender.timingPort, sender.controlPort)
         s.record(sender.firstSequence, sender.firstTimestamp)
-        active = s
-        desiredVolume?.let { runCatching { s.setVolumeDb(AirPlaySession.percentToDb(it)) } }
+        sessions[key] = s
+        desiredVolume[key]?.let { runCatching { s.setVolumeDb(AirPlaySession.percentToDb(it)) } }
         sender.start(s)
         stream.server.addSink(sender)
         startedAt = System.nanoTime()
@@ -138,7 +141,7 @@ class AirPlayDriver(private val speaker: Speaker) : SpeakerDriver {
             sender.stop()
         }
         streamer = null
-        if (active === session) active = null
+        session?.let { sessions.remove(key, it) }
         session?.close()
         session = null
     }
@@ -155,37 +158,41 @@ class AirPlayDriver(private val speaker: Speaker) : SpeakerDriver {
         private const val STUCK_AFTER_MS = 4000L
         private const val STABLE_AFTER_S = 60
 
-        @Volatile
-        internal var active: AirPlaySession? = null
+        /** A computer can run several receivers, each on a port of its own. */
+        internal fun key(speaker: Speaker) = "${speaker.ip}:${speaker.address}"
 
-        /** Kept for the next start: an AirPlay speaker is only reachable during a session. */
-        @Volatile
-        internal var desiredVolume: Int? = null
+        /** By the speaker's address: several AirPlay speakers can play at once. */
+        internal val sessions = java.util.concurrent.ConcurrentHashMap<String, AirPlaySession>()
 
-        @Volatile
-        internal var desiredMute = false
+        /** Kept for a restart within the stream: an AirPlay speaker is only reachable during a session. */
+        internal val desiredVolume = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+        internal val desiredMute: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     }
 }
 
 /** Volume exists only while the speaker is connected, so before that there is none to show. */
-object AirPlayControl : SpeakerControl {
+class AirPlayControl(speaker: Speaker) : SpeakerControl {
+
+    private val ip = AirPlayDriver.key(speaker)
+    private val session get() = AirPlayDriver.sessions[ip]
 
     override fun volume(): Int? {
-        val s = AirPlayDriver.active ?: return null
-        AirPlayDriver.desiredVolume?.let { return it }
-        return s.volumeDb()?.let(AirPlaySession::dbToPercent)?.also { AirPlayDriver.desiredVolume = it } ?: 50
+        val s = session ?: return null
+        AirPlayDriver.desiredVolume[ip]?.let { return it }
+        return s.volumeDb()?.let(AirPlaySession::dbToPercent)?.also { AirPlayDriver.desiredVolume[ip] = it } ?: 50
     }
 
     override fun setVolume(v: Int) {
-        AirPlayDriver.desiredVolume = v
-        AirPlayDriver.desiredMute = false
-        AirPlayDriver.active?.setVolumeDb(AirPlaySession.percentToDb(v))
+        AirPlayDriver.desiredVolume[ip] = v
+        AirPlayDriver.desiredMute.remove(ip)
+        session?.setVolumeDb(AirPlaySession.percentToDb(v))
     }
 
-    override fun muted() = AirPlayDriver.desiredMute
+    override fun muted() = ip in AirPlayDriver.desiredMute
 
     override fun setMuted(on: Boolean) {
-        AirPlayDriver.desiredMute = on
-        AirPlayDriver.active?.setVolumeDb(if (on) -144.0 else AirPlaySession.percentToDb(AirPlayDriver.desiredVolume ?: 50))
+        if (on) AirPlayDriver.desiredMute.add(ip) else AirPlayDriver.desiredMute.remove(ip)
+        session?.setVolumeDb(if (on) -144.0 else AirPlaySession.percentToDb(AirPlayDriver.desiredVolume[ip] ?: 50))
     }
 }
