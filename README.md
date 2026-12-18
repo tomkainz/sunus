@@ -134,9 +134,10 @@ Versions up to 1.6 Beta were tested with Android 17 and a Sonos Play:1 running S
 
 Version 2.0 is a beta, and a large one. To be clear about what stands on what:
 
-- **On a real Sonos Play:1:** the player with crossfades and a typed announcement over the music, streamed from the emulator. The speaker played for 68 seconds without a stall, going by its play clock. It was muted for the test, so this says nothing about how it sounds.
+- **On a real phone with a real Sonos Play:1:** live streaming with earlier 2.0 builds. For the final build and for most of the new features there is no test on a real phone on record yet.
+- **On the real Play:1, from the emulator:** the player with crossfades and a typed announcement over the music, with the final code. The speaker played for 68 seconds without a stall, going by its play clock. It was muted for the test, so this says nothing about how it sounds.
 - **In the Android emulator against simulated speakers:** everything else, including the live capture, several speakers at once, the Sonos controls, scenes, the party page, room tuning (against a simulated room), the system check, "Only one app" and the three looks. The update from 1.6 Beta was tried there too. The Android TV version was last tried in the Google TV emulator with an earlier 2.0 build.
-- **Not confirmed on real hardware yet:** the live capture of 2.0 over a longer time on a real phone, room tuning with a real microphone in a real room, several real speakers at once, home theater speakers, "Only one app" with real music apps, and UPnP, Google Cast and AirPlay speakers beyond what 1.6 Beta did.
+- **Not confirmed on real hardware yet:** room tuning with a real microphone in a real room, several real speakers at once, home theater speakers, "Only one app" with real music apps, and UPnP, Google Cast and AirPlay speakers beyond what 1.6 Beta did.
 
 If something does not work on your phone or speaker, please open an issue; the log in Settings helps a lot.
 
