@@ -1,5 +1,16 @@
 package de.tomkainz.sonoslive
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
@@ -12,7 +23,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,13 +34,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -68,6 +76,9 @@ internal fun PlayCard(
 ) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val running by AppState.running.collectAsStateWithLifecycle()
+    val mode by AppState.source.collectAsStateWithLifecycle()
+    val lan by AppState.lan.collectAsStateWithLifecycle()
     val playing = sonos?.playing ?: info?.playing ?: musicActive
     val title = when {
         sonos != null -> when (sonos.source) {
@@ -76,25 +87,32 @@ internal fun PlayCard(
             else -> sonos.title.ifBlank { stringResource(R.string.source_sonos) }
         }
         info != null -> info.title
-        else -> stringResource(if (hasAccess) R.string.now_nothing else R.string.now_enable_title)
+        // Without the access only this much is known: whether anything can be heard on the phone.
+        !hasAccess && musicActive -> stringResource(R.string.now_phone)
+        else -> stringResource(R.string.now_nothing)
     }
     val subtitle = when {
         sonos != null -> sonos.artist
         info != null -> info.artist
-        hasAccess -> null
-        else -> stringResource(R.string.now_enable_hint)
+        running && !hasAccess && musicActive -> stringResource(if (mode == CaptureMode.STANDARD) R.string.mode_standard else R.string.mode_all_apps)
+        running -> stringResource(R.string.now_hint_running)
+        !lan -> stringResource(R.string.empty_no_wifi)
+        AppState.selected.collectAsStateWithLifecycle().value == null -> stringResource(R.string.now_hint_speaker)
+        else -> stringResource(R.string.now_hint_start)
     }
+    val offered by AppState.titleOffer.collectAsStateWithLifecycle()
     val sonosQueue = sonos?.source == SonosPlaying.Source.MUSIC
     NowCard(
         where, if (sonos == null) info?.art else null, title, subtitle,
-        onTitle = { NowPlaying.setAccess(context, true) }.takeIf { sonos == null && !hasAccess },
+        onTitle = null,
         volume, muted, onSetVolume, playing,
         onSkip = when {
             sonos == null -> { forward -> if (forward) NowPlaying.next() else NowPlaying.previous() }
             sonosQueue && !sonosBusy -> { forward -> if (forward) SonosCenter.next() else SonosCenter.previous() }
             else -> null
         },
-        canOpen = sonos != null || info != null
+        canOpen = sonos != null || info != null,
+        offer = if (sonos == null && !hasAccess && offered) ({ TitleOffer { NowPlaying.setAccess(context, true) } }) else null
     ) {
         if (sonos != null) {
             val queue = sonos.source == SonosPlaying.Source.MUSIC
@@ -122,7 +140,7 @@ internal fun NowCard(
     where: String, art: android.graphics.Bitmap?, title: String, subtitle: String?, onTitle: (() -> Unit)?,
     volume: Int?, muted: Boolean, onSetVolume: (Int) -> Unit, playing: Boolean = false,
     onSkip: ((forward: Boolean) -> Unit)? = null, canOpen: Boolean = false,
-    seek: @Composable () -> Unit = {}, controls: @Composable () -> Unit
+    seek: @Composable () -> Unit = {}, offer: (@Composable () -> Unit)? = null, controls: @Composable () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -145,12 +163,7 @@ internal fun NowCard(
             ) {
                 CoverArt(art, playing)
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                    // Capitals only for the eye: read aloud, they could be spelled out.
-                    Text(
-                        where.replace(" · ", " • ").uppercase(), color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = type.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = where }
-                    )
+                    WhereLine(where)
                     Text(title, style = type.titleLarge, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp, bottom = 1.dp))
                     subtitle?.takeIf { it.isNotBlank() }?.let {
@@ -164,6 +177,42 @@ internal fun NowCard(
                 horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally)
             ) { controls() }
             if (volume != null) VolumeControls(volume, muted, onSetVolume, Modifier.padding(horizontal = 6.dp))
+            else if (AppState.selected.collectAsStateWithLifecycle().value != null) VolumePending(Modifier.padding(horizontal = 6.dp))
+            offer?.invoke()
+        }
+    }
+}
+
+/**
+ * Where it plays and how that goes, in small capitals on one line. If both do not fit, only how it
+ * goes: the speaker's name stands at the top of the page anyway, and a second line would make the card jump.
+ */
+@Composable
+internal fun WhereLine(where: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
+    val style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.6.sp, fontWeight = FontWeight.Medium, textAlign = align)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        // Capitals only for the eye: read aloud, they could be spelled out.
+        val full = where.replace(" · ", " • ").uppercase()
+        val fits = remember(full, style, constraints.maxWidth) { measurer.measure(full, style, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth }
+        Text(
+            if (fits) full else full.substringAfterLast(" • "), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, style = style, modifier = Modifier.clearAndSetSemantics { contentDescription = where }
+        )
+    }
+}
+
+/** Titles and covers need an access that Android hands out by itself; this offers it, until it is given or not wanted. */
+@Composable
+private fun TitleOffer(onEnable: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val away = stringResource(R.string.now_offer_away)
+    Column {
+        Hairline(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.now_enable_title), style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f))
+            SmallButton(stringResource(R.string.now_enable), onClick = onEnable)
+            IconSpot({ AppState.dropTitleOffer() }, Modifier.semantics { contentDescription = away }) { Symbol(Sign.CROSS, c.onSurfaceVariant, 15.dp) }
         }
     }
 }
@@ -261,9 +310,36 @@ internal fun CoverArt(art: android.graphics.Bitmap?, playing: Boolean) {
                 .clip(shape)
         )
     } else {
-        Box(Modifier.size(COVER).glass(shape), contentAlignment = Alignment.Center) {
-            NoteGlyph(c.onSurfaceVariant, 30.dp)
-        }
+        val speaker by AppState.selected.collectAsStateWithLifecycle()
+        SpeakerShot(speaker, Modifier.size(COVER), shape) { NoteGlyph(c.onSurfaceVariant, 30.dp) }
+    }
+}
+
+/**
+ * Instead of a cover, what it plays on: the speaker's photo as in a shop window, with light from
+ * above and behind. [instead] if there is no speaker or no picture of it.
+ */
+@Composable
+internal fun SpeakerShot(speaker: Speaker?, modifier: Modifier, shape: Shape, instead: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val picture by produceState(speaker?.let { SpeakerImages.cached(it.model) }, speaker?.model) {
+        value = speaker?.let { SpeakerImages.load(context, it) }
+    }
+    val glass = LocalGlass.current
+    val light = when {
+        glass.square -> Color.Transparent
+        glass.dark -> Color.White.copy(alpha = 0.34f)
+        else -> Color.White
+    }
+    Box(
+        modifier.glass(shape).drawBehind {
+            drawRect(Brush.radialGradient(listOf(light, light.copy(alpha = 0f)), Offset(size.width / 2, size.height * 0.42f), size.width * 0.62f))
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        val shot = picture
+        if (shot != null) Image(shot, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(0.8f))
+        else instead()
     }
 }
 

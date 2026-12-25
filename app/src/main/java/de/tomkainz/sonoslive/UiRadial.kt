@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -164,7 +164,8 @@ internal fun RadialMenu(state: RadialMenuState, items: List<RadialItem>, current
         val pointed = items.getOrNull(state.hover)
         Text(
             pointed?.label ?: stringResource(R.string.radial_hint),
-            style = if (pointed != null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleMedium,
+            style = (if (pointed != null) MaterialTheme.typography.headlineLarge to 38.dp else MaterialTheme.typography.titleMedium to 19.dp)
+                .let { (type, most) -> type.copy(fontSize = capped(type.fontSize, most), lineHeight = TextUnit.Unspecified) },
             color = glass.onButton.copy(alpha = if (pointed != null) 1f else 0.8f), textAlign = TextAlign.Center, maxLines = 1,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -214,7 +215,7 @@ internal fun RadialMenu(state: RadialMenuState, items: List<RadialItem>, current
                 ) { item.glyph(ink) }
                 Text(
                     item.label, color = glass.onButton.copy(alpha = 0.9f), maxLines = 1, softWrap = false,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = capped(11.sp, 13.dp), lineHeight = TextUnit.Unspecified),
                     fontWeight = if (here || pointedAt) FontWeight.Bold else FontWeight.Medium,
                     modifier = Modifier.padding(top = 5.dp).wrapContentWidth(unbounded = true)
                 )

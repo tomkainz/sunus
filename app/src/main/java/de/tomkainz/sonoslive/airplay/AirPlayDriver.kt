@@ -113,7 +113,7 @@ class AirPlayDriver(private val speaker: Speaker, private val delayMs: Int = 0) 
 
     override fun check(stream: StreamEndpoint): SpeakerCheck {
         // Somebody else has the speaker now. Do not fight over it.
-        if (busyAnswers >= BUSY_MEANS_TAKEN) return SpeakerCheck.Left
+        if (busyAnswers >= BUSY_MEANS_TAKEN) return SpeakerCheck.Left()
         if (!everStarted) return SpeakerCheck.Fine("")
         val s = session
         val seconds = (System.nanoTime() - startedAt) / 1_000_000_000

@@ -1,16 +1,14 @@
 package de.tomkainz.sonoslive
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.draw.blur
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
@@ -33,36 +31,27 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,16 +59,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -92,8 +76,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -105,21 +87,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,7 +104,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** On a television, a tablet or a phone on its side the page stays a column in the middle instead of stretching. */
 private val ReadingWidth = Modifier.wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth()
@@ -318,65 +294,62 @@ fun SonosLiveApp(
                         .navigationBarsPadding()
                         .padding(top = 4.dp, bottom = DISSOLVE + 4.dp)
                 ) {
-                    // A page from the menu shows one card, so the card is open.
-                    CompositionLocalProvider(LocalCardsOpen provides true) {
-                        PageTabs(tabs, page) { page = it }
-                        when (page) {
-                            Page.HOME -> HomePage(
-                                homeLayout, editingHome, { editingHome = it },
-                                speaker, extras, extraStates, speakers, running,
-                                statusLine,
-                                volume, muted, onSetVolume, nowPlaying, nowPlayingOn, musicActive,
-                                sonosPlaying.takeIf { isSonos }, sonosInputs, sonosBusy, sound, sleepLeft, everyPlace,
-                                onStart, onPage = { page = it }, editScene, runScene
-                            )
+                    PageTabs(tabs, page) { page = it }
+                    when (page) {
+                        Page.HOME -> HomePage(
+                            homeLayout, editingHome, { editingHome = it },
+                            speaker, extras, extraStates, speakers, running,
+                            statusLine,
+                            volume, muted, onSetVolume, nowPlaying, nowPlayingOn, musicActive,
+                            sonosPlaying.takeIf { isSonos }, sonosInputs, sonosBusy, sound, sleepLeft, everyPlace,
+                            onStart, onPage = { page = it }, editScene, runScene
+                        )
 
-                            // Has its own place above: its list scrolls by itself.
-                            Page.MUSIC -> Unit
+                        // Has its own place above: its list scrolls by itself.
+                        Page.MUSIC -> Unit
 
-                            Page.SPEAKERS -> SpeakersPage(
-                                speakers, speaker, extras, extraStates, extraVolumes, delays, searching, running,
-                                audioFlowing, level, volume, muted, onDiscover, onSelect, onAddManual, onSetVolume
-                            )
+                        Page.SPEAKERS -> SpeakersPage(
+                            speakers, speaker, extras, extraStates, extraVolumes, delays, searching, running,
+                            audioFlowing, level, volume, muted, onDiscover, onSelect, onAddManual, onSetVolume
+                        )
 
-                            Page.PARTY -> PartyPage()
+                        Page.PARTY -> PartyPage()
 
-                            Page.SCENES -> ScenesPage(editScene, runScene)
+                        Page.SCENES -> ScenesPage(editScene, runScene)
 
-                            Page.ANNOUNCE -> AnnouncePage(speaker, extras) { page = Page.SPEAKERS }
+                        Page.ANNOUNCE -> AnnouncePage(speaker, extras) { page = Page.SPEAKERS }
 
-                            Page.EQ -> LiveEqCard(sound)
+                        Page.EQ -> LiveEqCard(sound)
 
-                            Page.ROOM ->
-                                if (speaker == null) EmptyNote(stringResource(R.string.msg_pick_speaker))
-                                else RoomCard(sound, roomCurves, tuning, live = running && clients > 0, onMeasureRoom)
+                        Page.ROOM ->
+                            if (speaker == null) EmptyNote(stringResource(R.string.msg_pick_speaker))
+                            else RoomCard(sound, roomCurves, tuning, live = running && clients > 0, onMeasureRoom)
 
-                            Page.SPEAKER_SOUND -> eq?.let { EqCard(it, sonosLevels) }
-                                ?: EmptyNote(stringResource(R.string.speaker_sound_none))
+                        Page.SPEAKER_SOUND -> eq?.let { EqCard(it, sonosLevels) }
+                            ?: EmptyNote(stringResource(R.string.speaker_sound_none))
 
-                            Page.ROOMS ->
-                                if (speaker != null && sonosReady && sonosRooms.size > 1) {
-                                    RoomsCard(sonosRooms, speaker.udn, sonosVolumes, sonosBusy)
-                                } else EmptyNote(stringResource(R.string.rooms_none))
+                        Page.ROOMS ->
+                            if (speaker != null && sonosReady && sonosRooms.size > 1) {
+                                RoomsCard(sonosRooms, speaker.udn, sonosVolumes, sonosBusy)
+                            } else EmptyNote(stringResource(R.string.rooms_none))
 
-                            Page.SLEEP ->
-                                // The stream's own timer works with every speaker; without a stream it is the Sonos's.
-                                if (speaker != null && (isSonos || running)) SleepCard(sleepLeft, running)
-                                else EmptyNote(stringResource(R.string.control_empty))
+                        Page.SLEEP ->
+                            // The stream's own timer works with every speaker; without a stream it is the Sonos's.
+                            if (speaker != null && (isSonos || running)) SleepCard(sleepLeft, running)
+                            else EmptyNote(stringResource(R.string.control_empty))
 
-                            Page.ALARMS ->
-                                if (sonosReady) {
-                                    AlarmsCard(sonosAlarms, sonosRooms, sonosBusy) {
-                                        editAlarm = it
-                                        newAlarm = it == null
-                                    }
-                                } else EmptyNote(stringResource(R.string.alarms_none))
+                        Page.ALARMS ->
+                            if (sonosReady) {
+                                AlarmsCard(sonosAlarms, sonosRooms, sonosBusy) {
+                                    editAlarm = it
+                                    newAlarm = it == null
+                                }
+                            } else EmptyNote(stringResource(R.string.alarms_none))
 
-                            Page.SETTINGS -> SettingsPage(mode, running, speaker, editHome = skin != Skin.RETRO, onEditHome = {
-                                editingHome = true
-                                page = Page.HOME
-                            }) { showLicenses = true }
-                        }
+                        Page.SETTINGS -> SettingsPage(mode, running, speaker, editHome = skin != Skin.RETRO, onEditHome = {
+                            editingHome = true
+                            page = Page.HOME
+                        }) { showLicenses = true }
                     }
                 } }
                 } }
@@ -449,35 +422,38 @@ private fun SpeakersPage(
     audioFlowing: Boolean, level: Float, volume: Int?, muted: Boolean,
     onDiscover: () -> Unit, onSelect: (Speaker) -> Unit, onAddManual: (String) -> Unit, onSetVolume: (Int) -> Unit
 ) {
+    val lan by AppState.lan.collectAsStateWithLifecycle()
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
     val leader = ExtraOutputs.sonosLeader(selected, extras)
     val others = speakers.filterNot { AppState.sameDevice(it, selected) }
     val rooms by SonosCenter.rooms.collectAsStateWithLifecycle()
     val roomVolumes by SonosCenter.volumes.collectAsStateWithLifecycle()
-    if (selected != null) {
-        // What concerns all of them at once.
-        val members by GroupVolume.members.collectAsStateWithLifecycle(emptyList())
-        val several = members.count { it.volume != null } > 1
-        val canPause = running || rooms.isNotEmpty()
-        if (several || canPause) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (several) LinkPill(stringResource(R.string.speakers_level), Sign.SLIDERS) { GroupVolume.equalize() }
-            if (canPause) LinkPill(stringResource(R.string.speakers_pause_all), Sign.PAUSE) { SonosCenter.pauseAll(context) }
-        }
-    }
-    if (selected != null && others.isNotEmpty()) {
-        GlassCard(Modifier.fillMaxWidth(), ROW) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                SwitchRow(stringResource(R.string.along_all_label), stringResource(R.string.along_all_hint),
-                    others.all { row -> extras.any { AppState.sameDevice(it, row) } }) { AppState.setAllAlong(it) }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-    }
     SpeakerRows(
         speakers, selected, extras, extraStates, extraVolumes, delays, searching, running, audioFlowing, level, onDiscover, onSelect,
         volume, muted, onSetVolume, rooms, roomVolumes
     )
+    if (selected != null) {
+        // What concerns all of them at once, under them.
+        val members by GroupVolume.members.collectAsStateWithLifecycle(emptyList())
+        val several = members.count { it.volume != null } > 1
+        val canPause = lan && (running || rooms.isNotEmpty())
+        if (others.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            GlassCard(Modifier.fillMaxWidth(), ROW) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    SwitchRow(stringResource(R.string.along_all_label), stringResource(R.string.along_all_hint),
+                        others.all { row -> extras.any { AppState.sameDevice(it, row) } }) { AppState.setAllAlong(it) }
+                }
+            }
+        }
+        if (several || canPause) FlowRow(
+            Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (several) LinkPill(stringResource(R.string.speakers_level), Sign.SLIDERS) { GroupVolume.equalize() }
+            if (canPause) LinkPill(stringResource(R.string.speakers_pause_all), Sign.PAUSE) { SonosCenter.pauseAll(context) }
+        }
+    }
     // Only speakers that get a stream of their own can be apart: a Sonos group keeps its own time.
     val ownStreams = extras.any { !ExtraOutputs.follows(it, leader) }
     selected?.takeIf { ownStreams }?.let { main ->
@@ -494,30 +470,34 @@ private fun SpeakersPage(
     }
 
     SectionGap()
-    GlassCard(Modifier.fillMaxWidth().clip(ROW.here()).clickable(enabled = !searching, role = Role.Button, onClick = onDiscover), ROW) {
-        Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(if (searching) R.string.status_searching else R.string.action_search),
-                style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f)
-            )
-            if (searching) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = c.onSurface)
-            else SearchGlyph(c.onSurface)
-        }
+    SectionLabel(stringResource(R.string.speakers_missing))
+    var ip by rememberSaveable { mutableStateOf("") }
+    val add = {
+        onAddManual(ip)
+        ip = ""
     }
-    Spacer(Modifier.height(10.dp))
-    var ip by remember { mutableStateOf("") }
     GlassCard(Modifier.fillMaxWidth(), ROW) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(stringResource(R.string.more_ip), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            ActionRow(
+                stringResource(R.string.action_search),
+                stringResource(if (!lan) R.string.status_no_wifi else if (searching) R.string.empty_searching else R.string.action_search_hint)
+            ) {
+                if (searching) CircularProgressIndicator(Modifier.padding(horizontal = 14.dp).size(22.dp), strokeWidth = 2.dp, color = c.onSurface)
+                else SmallButton(stringResource(R.string.action_search_go), enabled = lan, onClick = onDiscover)
+            }
+            Hairline(Modifier.padding(vertical = 4.dp))
+            RowText(stringResource(R.string.more_ip), stringResource(R.string.more_ip_hint), Modifier.padding(top = 8.dp))
+            Row(Modifier.padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = ip, onValueChange = { ip = it }, placeholder = { Text("192.168.x.x") },
-                    singleLine = true, shape = RoundedCornerShape(14.dp),
+                    singleLine = true, shape = RoundedCornerShape(16.dp).here(), colors = fieldColors(),
                     // Digits and dots, and a colon for a port.
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (ip.isNotBlank()) add() }),
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { onAddManual(ip); ip = "" }) { Text(stringResource(R.string.ok)) }
+                Spacer(Modifier.width(10.dp))
+                SmallButton(stringResource(R.string.settings_tile_add), enabled = ip.isNotBlank(), onClick = add)
             }
         }
     }
@@ -590,7 +570,9 @@ private fun statusText(
         }
     )
     running -> status
-    searching -> stringResource(R.string.status_searching)
+    !AppState.lan.collectAsStateWithLifecycle().value -> stringResource(R.string.status_no_wifi)
+    // Once there is one, a search for more goes on quietly: the page "Speakers" shows it.
+    searching && selected == null -> stringResource(R.string.status_searching)
     selected == null -> stringResource(R.string.status_no_speaker)
     else -> stringResource(R.string.status_ready)
 }
@@ -708,13 +690,11 @@ private fun DelayRow(name: String?, delayMs: Int, onChange: (Int) -> Unit) {
                 style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            TextButton(onClick = { onChange(delayMs - 10) }, enabled = delayMs > 0,
-                modifier = Modifier.semantics { contentDescription = less }) { Text("−") }
+            SmallButton("−", Modifier.semantics { contentDescription = less }, enabled = delayMs > 0) { onChange(delayMs - 10) }
             Text(stringResource(R.string.delay_value, delayMs),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR),
-                color = c.onSurface, modifier = Modifier.width(56.dp), textAlign = TextAlign.Center)
-            TextButton(onClick = { onChange(delayMs + 10) }, enabled = delayMs < LiveStreamServer.MAX_DELAY_MS,
-                modifier = Modifier.semantics { contentDescription = more }) { Text("+") }
+                color = c.onSurface, modifier = Modifier.width(64.dp), textAlign = TextAlign.Center)
+            SmallButton("+", Modifier.semantics { contentDescription = more }, enabled = delayMs < LiveStreamServer.MAX_DELAY_MS) { onChange(delayMs + 10) }
         }
         LevelSlider(
             delayMs, stringResource(R.string.delay_label), Modifier.fillMaxWidth(), range = 0..LiveStreamServer.MAX_DELAY_MS, step = 10
@@ -725,28 +705,36 @@ private fun DelayRow(name: String?, delayMs: Int, onChange: (Int) -> Unit) {
 @Composable
 private fun EmptySpeaker(searching: Boolean, onDiscover: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    GlassCard(Modifier.fillMaxWidth().clip(ROW.here()).clickable(onClick = onDiscover), ROW) {
-        Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(if (searching) R.string.empty_searching else R.string.empty_none),
-                style = MaterialTheme.typography.titleMedium, color = c.onSurface)
-            if (!searching) {
-                Text(stringResource(R.string.empty_hint), style = MaterialTheme.typography.labelSmall,
-                    color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    // Without a Wi-Fi there is nothing to search in; that is said instead of "none found".
+    val lan by AppState.lan.collectAsStateWithLifecycle()
+    GlassCard(Modifier.fillMaxWidth(), ROW) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Badge(across = 56) {
+                if (searching && lan) CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp, color = it) else SpeakerGlyph(it, 28.dp)
             }
+            Text(
+                stringResource(if (!lan) R.string.empty_no_wifi else if (searching) R.string.empty_searching else R.string.empty_none),
+                style = MaterialTheme.typography.titleMedium, color = c.onSurface, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp)
+            )
+            if (!lan || !searching) Text(
+                stringResource(if (!lan) R.string.empty_no_wifi_hint else R.string.empty_hint), style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)
+            )
+            if (lan && !searching) SmallButton(stringResource(R.string.action_search), Modifier.padding(top = 8.dp), onClick = onDiscover)
         }
     }
 }
 
-/** Small heading above a group of rows. */
+/** Heading above a group of rows. */
 @Composable
 private fun SectionLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp).semantics { heading() })
 }
 
 @Composable
 private fun SectionGap() {
-    Spacer(Modifier.height(24.dp))
+    Spacer(Modifier.height(28.dp))
 }
 
 /** Says why an area has nothing to show. */
@@ -754,47 +742,7 @@ private fun SectionGap() {
 private fun EmptyNote(text: String) {
     val c = MaterialTheme.colorScheme
     GlassCard(Modifier.fillMaxWidth(), ROW) {
-        Text(text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-    }
-}
-
-// ---- Mode as a slim toggle ----------------------------------------------
-
-@Composable
-private fun ModeToggle(mode: CaptureMode, enabled: Boolean) {
-    val c = MaterialTheme.colorScheme
-    GlassCard(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp)) {
-        Row(Modifier.padding(3.dp)) {
-            Pill(stringResource(R.string.mode_all_apps), mode == CaptureMode.ALL_APPS,
-                enabled && AppState.allAppsSupported, Modifier.weight(1f)) {
-                AppState.setMode(CaptureMode.ALL_APPS)
-            }
-            Pill(stringResource(R.string.mode_standard), mode == CaptureMode.STANDARD, enabled, Modifier.weight(1f)) {
-                AppState.setMode(CaptureMode.STANDARD)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Pill(text: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(9.dp)
-    Box(
-        modifier
-            .height(40.dp)
-            .background(if (selected) c.surfaceContainerHighest else Color.Transparent, shape)
-            .clip(shape)
-            .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = when {
-                selected -> c.onSurface
-                enabled -> c.onSurfaceVariant
-                else -> c.onSurfaceVariant.copy(alpha = 0.5f)
-            })
+        Text(text, Modifier.padding(horizontal = 18.dp, vertical = 18.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
     }
 }
 
@@ -1093,8 +1041,9 @@ private fun Snackbar(text: String, modifier: Modifier) {
             }
             if (withReport) {
                 Row {
-                    TextButton(onClick = { Diagnose.share(context) }) { Text(stringResource(R.string.report_share)) }
-                    TextButton(onClick = { Diagnose.saveToDownloads(context) }) { Text(stringResource(R.string.report_save)) }
+                    SmallButton(stringResource(R.string.report_share)) { Diagnose.share(context) }
+                    Spacer(Modifier.width(8.dp))
+                    SmallButton(stringResource(R.string.report_save)) { Diagnose.saveToDownloads(context) }
                 }
             }
         }
@@ -1119,38 +1068,27 @@ private fun SettingsPage(mode: CaptureMode, running: Boolean, selected: Speaker?
     }
 
     SectionLabel(stringResource(R.string.settings_capture))
-    ModeToggle(mode, enabled = !running)
-    Text(
-        stringResource(when {
-            !AppState.allAppsSupported -> R.string.mode_all_apps_unavailable
-            mode == CaptureMode.ALL_APPS -> R.string.mode_all_apps_hint
-            else -> R.string.mode_standard_hint
-        }),
-        style = MaterialTheme.typography.labelSmall,
-        color = c.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)
-    )
-    if (mode == CaptureMode.STANDARD) OnlyAppRow(running)
-
-    SectionGap()
     GlassCard(Modifier.fillMaxWidth(), ROW) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.more_mute), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                    Text(stringResource(R.string.more_mute_hint),
-                        style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                }
-                Switch(
-                    checked = muteLocal, enabled = !running,
-                    onCheckedChange = { AppState.setMuteLocal(it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = c.primary, checkedThumbColor = c.onPrimary)
-                )
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Segments(
+                listOf(CaptureMode.ALL_APPS, CaptureMode.STANDARD), mode,
+                { stringResource(if (it == CaptureMode.ALL_APPS) R.string.mode_all_apps else R.string.mode_standard) },
+                Modifier.padding(top = 10.dp), enabled = { !running && (it != CaptureMode.ALL_APPS || AppState.allAppsSupported) }
+            ) { AppState.setMode(it) }
+            Text(
+                stringResource(when {
+                    !AppState.allAppsSupported -> R.string.mode_all_apps_unavailable
+                    mode == CaptureMode.ALL_APPS -> R.string.mode_all_apps_hint
+                    else -> R.string.mode_standard_hint
+                }),
+                style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp)
+            )
+            Hairline()
+            // What only one of the two has to set stands only there.
+            if (mode == CaptureMode.STANDARD) {
+                OnlyAppRow(running)
+                SwitchRow(stringResource(R.string.more_mute), stringResource(R.string.more_mute_hint), muteLocal, enabled = !running) { AppState.setMuteLocal(it) }
             }
-            SwitchRow(stringResource(R.string.more_now_playing), stringResource(R.string.more_now_playing_hint),
-                nowPlayingOn) { NowPlaying.setAccess(context, it) }
-            SwitchRow(stringResource(R.string.more_automation), stringResource(R.string.more_automation_hint),
-                automationOn) { AppState.setAutomationAllowed(it) }
             QuietStopRow()
         }
     }
@@ -1161,21 +1099,16 @@ private fun SettingsPage(mode: CaptureMode, running: Boolean, selected: Speaker?
 
     SectionGap()
     SectionLabel(stringResource(R.string.settings_connection))
+    SystemCheckCard()
+    Spacer(Modifier.height(10.dp))
     GlassCard(Modifier.fillMaxWidth(), ROW) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)) {
-            Text(stringResource(R.string.settings_reserve), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-            Text(stringResource(R.string.settings_reserve_hint), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-            Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val names = listOf(R.string.reserve_short, R.string.reserve_medium, R.string.reserve_long)
-                RESERVE_CHOICES_MS.forEachIndexed { at, ms ->
-                    TextPill(stringResource(names[at]), reserveMs == ms) { AppState.setReserve(ms) }
-                }
-            }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            ChoiceRow(
+                stringResource(R.string.settings_reserve), stringResource(R.string.settings_reserve_hint), RESERVE_CHOICES_MS.toList(), reserveMs,
+                name = { stringResource(listOf(R.string.reserve_short, R.string.reserve_medium, R.string.reserve_long)[RESERVE_CHOICES_MS.indexOf(it)]) }
+            ) { AppState.setReserve(it) }
         }
     }
-
-    Spacer(Modifier.height(10.dp))
-    SystemCheckCard()
 
     SectionGap()
     SectionLabel(stringResource(R.string.settings_player))
@@ -1184,82 +1117,69 @@ private fun SettingsPage(mode: CaptureMode, running: Boolean, selected: Speaker?
     SectionGap()
     SectionLabel(stringResource(R.string.settings_handling))
     GlassCard(Modifier.fillMaxWidth(), ROW) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            // The retro player has its own start page.
-            if (editHome) Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_home), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                    Text(stringResource(R.string.settings_home_hint),
-                        style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                }
-                TextButton(onClick = onEditHome) { Text(stringResource(R.string.settings_home_edit)) }
-            }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             SwitchRow(stringResource(R.string.settings_volume_keys), stringResource(R.string.settings_volume_keys_hint),
                 volumeKeys) { AppState.setVolumeKeys(it) }
             SwitchRow(stringResource(R.string.settings_start_with_app), stringResource(R.string.settings_start_with_app_hint),
                 startWithApp) { AppState.setStartWithApp(it) }
-            if (SunusWidget.canBeOffered(context)) {
-                ActionRow(stringResource(R.string.settings_widget), stringResource(R.string.settings_widget_hint)) {
-                    TextButton(onClick = { SunusWidget.offer(context) }) { Text(stringResource(R.string.settings_tile_add)) }
-                }
+            SwitchRow(stringResource(R.string.more_now_playing), stringResource(R.string.more_now_playing_hint),
+                nowPlayingOn) { NowPlaying.setAccess(context, it) }
+            SwitchRow(stringResource(R.string.more_automation), stringResource(R.string.more_automation_hint),
+                automationOn) { AppState.setAutomationAllowed(it) }
+            val widget = SunusWidget.canBeOffered(context)
+            if (editHome || widget || LiveTile.canBeOffered) Hairline(Modifier.padding(vertical = 4.dp))
+            // The retro player has its own start page.
+            if (editHome) ActionRow(stringResource(R.string.settings_home), stringResource(R.string.settings_home_hint)) {
+                SmallButton(stringResource(R.string.settings_home_edit), onClick = onEditHome)
             }
-            if (LiveTile.canBeOffered) {
-                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_tile), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                        Text(stringResource(R.string.settings_tile_hint),
-                            style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                    }
-                    TextButton(onClick = { LiveTile.offer(context) }) { Text(stringResource(R.string.settings_tile_add)) }
-                }
+            if (widget) ActionRow(stringResource(R.string.settings_widget), stringResource(R.string.settings_widget_hint)) {
+                SmallButton(stringResource(R.string.settings_tile_add)) { SunusWidget.offer(context) }
+            }
+            if (LiveTile.canBeOffered) ActionRow(stringResource(R.string.settings_tile), stringResource(R.string.settings_tile_hint)) {
+                SmallButton(stringResource(R.string.settings_tile_add)) { LiveTile.offer(context) }
             }
         }
     }
 
     SectionGap()
+    SectionLabel(stringResource(R.string.settings_help))
     GlassCard(Modifier.fillMaxWidth(), ROW) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
-            Text(stringResource(R.string.log_title), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-            Text(stringResource(R.string.log_hint), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-            Row {
-                TextButton(onClick = { Diagnose.shareLog(context) }) { Text(stringResource(R.string.log_share)) }
-                TextButton(onClick = { Diagnose.saveLog(context) }) { Text(stringResource(R.string.save_downloads)) }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Hint(stringResource(R.string.hint_button))
+            Hint(stringResource(R.string.hint_lossless))
+            if (selected?.protocol == SpeakerProtocol.SONOS) Hint(stringResource(R.string.hint_upnp))
+            if (mode == CaptureMode.ALL_APPS) Hint(stringResource(R.string.hint_all_apps))
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    GlassCard(Modifier.fillMaxWidth(), ROW) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)) {
+            RowText(stringResource(R.string.log_title), stringResource(R.string.log_hint))
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallButton(stringResource(R.string.log_share)) { Diagnose.shareLog(context) }
+                SmallButton(stringResource(R.string.save_downloads)) { Diagnose.saveLog(context) }
             }
-            if (report != null) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant)
-                Text(stringResource(R.string.last_report), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                Text(
-                    report!!.lineSequence().drop(1).take(2).joinToString("\n") { it.substringAfter(":").trim() },
-                    style = MaterialTheme.typography.bodyMedium, color = c.onSurface
-                )
-                Row {
-                    TextButton(onClick = { Diagnose.share(context) }) { Text(stringResource(R.string.share)) }
-                    TextButton(onClick = { Diagnose.saveToDownloads(context) }) { Text(stringResource(R.string.save_downloads)) }
+            report?.let { last ->
+                Hairline(Modifier.padding(vertical = 10.dp))
+                RowText(stringResource(R.string.last_report), last.lineSequence().drop(1).take(2).joinToString("\n") { it.substringAfter(":").trim() })
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(stringResource(R.string.share)) { Diagnose.share(context) }
+                    SmallButton(stringResource(R.string.save_downloads)) { Diagnose.saveToDownloads(context) }
                 }
             }
         }
     }
 
-    SectionGap()
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (selected?.protocol == SpeakerProtocol.SONOS) Hint(stringResource(R.string.hint_upnp))
-        Hint(stringResource(R.string.hint_button))
-        Hint(stringResource(R.string.hint_lossless))
-        if (mode == CaptureMode.ALL_APPS) Hint(stringResource(R.string.hint_all_apps))
-    }
-
-    SectionGap()
-    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onLicenses) { Text(stringResource(R.string.licenses)) }
-        Spacer(Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.settings_version, version), style = MaterialTheme.typography.labelSmall,
-            color = c.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+            color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+        SmallButton(stringResource(R.string.licenses), onClick = onLicenses)
     }
 }
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 // ---- Pairing (All apps mode) --------------------------------------------
@@ -1281,32 +1201,34 @@ private fun PairingDialog(onStartPairing: () -> Unit) {
                 Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
-                Text(stringResource(R.string.pair_steps),
-                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                Text(stringResource(R.string.pair_hint),
-                    style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-
-                Text(stringResource(R.string.pair_code_hint),
-                    style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+                Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+                // These are done one after the other, so they carry their number.
+                stringResource(R.string.pair_steps).lines().forEachIndexed { at, step ->
+                    Row {
+                        Badge { Text("${at + 1}", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR), color = it) }
+                        Text(step.substringAfter(". "), style = MaterialTheme.typography.bodyMedium, color = c.onSurface,
+                            modifier = Modifier.weight(1f).padding(start = 12.dp, top = 3.dp))
+                    }
+                }
+                Hairline()
+                Text(stringResource(R.string.pair_code_hint), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                Text(stringResource(R.string.pair_hint), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
 
                 adbMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.primary) }
 
+                Button(
+                    onClick = onStartPairing, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary)
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onPrimary)
+                    else Text(stringResource(R.string.pair_start))
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // The settings are out of reach behind this dialog, and setup is when a log helps most.
+                    SmallButton(stringResource(R.string.log_share)) { Diagnose.shareLog(context) }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { AppState.requestPairing.value = false }) { Text(stringResource(R.string.close)) }
-                    Spacer(Modifier.width(4.dp))
-                    Button(
-                        onClick = onStartPairing,
-                        enabled = !busy,
-                        colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary)
-                    ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onPrimary)
-                        else Text(stringResource(R.string.pair_start))
-                    }
                 }
-                // "⋯" is out of reach behind this dialog, and setup is when a log helps most.
-                TextButton(onClick = { Diagnose.shareLog(context) }) { Text(stringResource(R.string.log_share)) }
             }
         }
     }

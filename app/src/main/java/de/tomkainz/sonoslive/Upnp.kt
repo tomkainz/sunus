@@ -1,7 +1,6 @@
 package de.tomkainz.sonoslive
 
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 
@@ -56,7 +55,7 @@ object UpnpDescription {
     }.getOrNull()
 
     fun get(url: String): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        val conn = Lan.open(url).apply {
             connectTimeout = 3000
             readTimeout = 3000
         }
@@ -90,7 +89,7 @@ object Soap {
                 "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
                 "<s:Body><u:$action xmlns:u=\"$service\">$body</u:$action></s:Body></s:Envelope>"
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+        val conn = Lan.open(url).apply {
             requestMethod = "POST"
             setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
             setRequestProperty("SOAPACTION", "\"$service#$action\"")
@@ -318,7 +317,7 @@ class UpnpDriver(private val speaker: Speaker, private val remembered: Remembere
         // Some renderers report the address in a form of their own, so a different address
         // alone proves little. Once it has fetched the stream and stopped, it has left.
         if (fetched && current.isNotEmpty() && !current.startsWith(stream.baseUrl) && stream.server.streamCount() == 0) {
-            return SpeakerCheck.Left
+            return SpeakerCheck.Left()
         }
         return when {
             state == "PLAYING" -> {

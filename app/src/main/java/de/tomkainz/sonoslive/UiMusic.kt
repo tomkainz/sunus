@@ -11,7 +11,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,18 +20,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -68,7 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -246,15 +241,12 @@ internal fun MusicPage(where: String, hasSpeaker: Boolean, volume: Int?, muted: 
             return@Column
         }
         OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(14.dp),
+            value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(16.dp).here(), colors = fieldColors(),
+            leadingIcon = { SearchGlyph() },
             placeholder = { Text(stringResource(R.string.music_search)) }, modifier = Modifier.fillMaxWidth()
         )
-        Row(
-            Modifier.padding(top = 10.dp, bottom = 6.dp).sideways(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TextPill(stringResource(R.string.music_titles), !byAlbum) { byAlbum = false }
-            TextPill(stringResource(R.string.music_albums), byAlbum) { byAlbum = true }
+        Row(Modifier.padding(top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Segments(listOf(false, true), byAlbum, { stringResource(if (it) R.string.music_albums else R.string.music_titles) }, Modifier.weight(1f)) { byAlbum = it }
             TextPill(stringResource(R.string.music_shuffle), shuffle) { Player.shuffle.value = !shuffle }
         }
         when {

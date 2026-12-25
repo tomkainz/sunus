@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,10 +39,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -218,7 +214,7 @@ internal fun AnnouncePage(speaker: Speaker?, extras: List<Speaker>, onSpeakers: 
                 else stringResource(R.string.announce_goes_to, (listOf(speaker) + extras).joinToString(" + ") { it.room }),
                 style = MaterialTheme.typography.titleMedium, color = c.onSurface, textAlign = TextAlign.Center
             )
-            TextButton(onClick = onSpeakers) { Text(stringResource(R.string.announce_choose)) }
+            SmallButton(stringResource(R.string.announce_choose), onClick = onSpeakers)
             Box(Modifier.padding(vertical = 18.dp).size(196.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
@@ -254,12 +250,13 @@ internal fun AnnouncePage(speaker: Speaker?, extras: List<Speaker>, onSpeakers: 
                 OutlinedTextField(
                     value = typed, onValueChange = { typed = it.take(Speech.MOST_LETTERS) },
                     placeholder = { Text(stringResource(R.string.announce_type_hint)) },
-                    maxLines = 3, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                    maxLines = 3, shape = RoundedCornerShape(16.dp).here(), colors = fieldColors(), modifier = Modifier.weight(1f)
                 )
-                TextButton(enabled = idle && typed.isNotBlank(), onClick = {
+                Spacer(Modifier.width(10.dp))
+                SmallButton(stringResource(R.string.announce_say), enabled = idle && typed.isNotBlank()) {
                     Announcement.say(context, typed)
                     typed = ""
-                }) { Text(stringResource(R.string.announce_say)) }
+                }
             }
             if (said.isNotEmpty()) Row(
                 Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)

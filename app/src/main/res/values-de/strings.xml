@@ -7,9 +7,9 @@
     <!-- Hauptansicht -->
     <string name="mode_all_apps">Alle Apps</string>
     <string name="mode_standard">Standard</string>
-    <string name="mode_all_apps_hint">Jede App, auch gesperrte · Handy wird stumm</string>
-    <string name="mode_all_apps_unavailable">Ohne Einrichtung · Alle Apps braucht Android 12 oder neuer</string>
-    <string name="mode_standard_hint">Ohne Einrichtung · manche Apps sperren die Aufnahme</string>
+    <string name="mode_all_apps_hint">Spielt jede App, auch solche, die die Aufnahme sperren. Das Handy selbst wird stumm.</string>
+    <string name="mode_all_apps_unavailable">Geht ohne Einrichtung. Alle Apps braucht Android 12 oder neuer.</string>
+    <string name="mode_standard_hint">Geht ohne Einrichtung, aber manche Apps sperren die Aufnahme.</string>
     <string name="status_searching">Suche Lautsprecher…</string>
     <string name="status_no_speaker">Kein Lautsprecher gewählt</string>
     <string name="status_ready">Bereit</string>
@@ -19,7 +19,7 @@
     <string name="status_live_all_apps">Live (alle Apps)</string>
     <string name="empty_searching">Suche im WLAN…</string>
     <string name="empty_none">Kein Lautsprecher gefunden</string>
-    <string name="empty_hint">Tippen zum Suchen · IP unter ⋯</string>
+    <string name="empty_hint">Ist er eingeschaltet und im selben WLAN wie das Handy?</string>
 
     <!-- Meldungen -->
     <string name="report_share">Bericht teilen</string>
@@ -41,7 +41,6 @@
     <string name="volume_mute">Stummschalten</string>
     <string name="volume_unmute">Ton an</string>
     <string name="eq_title">Equalizer</string>
-    <string name="eq_summary">Bass %1$s · Höhen %2$s</string>
     <string name="eq_flat">Neutral</string>
     <string name="eq_preset_bass">Bass</string>
     <string name="eq_preset_warm">Warm</string>
@@ -54,24 +53,22 @@
     <string name="eq_night_hint">Leise Stellen lauter, laute leiser</string>
     <string name="eq_speech">Sprachverbesserung</string>
     <string name="eq_speech_hint">Stimmen deutlicher</string>
-    <string name="eq_night_short">Nacht</string>
-    <string name="eq_speech_short">Sprache</string>
 
     <!-- Mehr -->
-    <string name="more_ip">Lautsprecher per IP</string>
+    <string name="more_ip">Per Adresse hinzufügen</string>
     <string name="ok">OK</string>
     <string name="more_now_playing">Titel und Cover anzeigen</string>
-    <string name="more_now_playing_hint">Abspielen, Pause und Überspringen gehen auch ohne. Für Titel und Cover verlangt Android den Benachrichtigungszugriff; Sunus nutzt nur die Mediensteuerung und liest deine Benachrichtigungen nicht. Blockiert Android das: App-Info &gt; ⋮ &gt; Eingeschränkte Einstellungen zulassen.</string>
+    <string name="more_now_playing_hint">Braucht Androids Benachrichtigungszugriff; Sunus nutzt davon nur die Mediensteuerung. Blockiert Android das: App-Info &gt; ⋮ &gt; Eingeschränkte Einstellungen zulassen.</string>
     <string name="more_automation">Steuerung durch andere Apps</string>
-    <string name="more_automation_hint">Tasker, Home Assistant und andere können den Stream starten und stoppen und einen Lautsprecher wählen. Das könnte jede App auf diesem Handy, also aus lassen, wenn du es nicht brauchst.</string>
+    <string name="more_automation_hint">Tasker, Home Assistant und andere können den Stream starten, stoppen und einen Lautsprecher wählen. Aus lassen, wenn du es nicht brauchst: Das könnte dann jede App auf diesem Handy.</string>
     <string name="auto_off">Sunus: Die Steuerung durch andere Apps ist aus. Einschalten unter ⋯.</string>
     <string name="auto_no_speaker">Sunus: Kein Lautsprecher für %1$s gefunden.</string>
-    <string name="msg_all_apps_volume">Alle Apps: Ist der Ton leise oder fehlt, die Medienlautstärke am Handy erhöhen.</string>
+    <string name="msg_all_apps_volume">Der Stream ist leise: Die Medienlautstärke für die Aufnahme steht auf %1$d %%. Der Systemcheck in den Einstellungen kann sie anheben.</string>
     <string name="more_mute">Handy stumm</string>
-    <string name="more_mute_hint">Nur Standard-Modus (Alle Apps ist immer stumm)</string>
-    <string name="hint_upnp">Bei Sonos-Lautsprechern: In der Sonos-App unter Konto &gt; Datenschutz und Sicherheit &gt; Verbindungssicherheit muss UPnP an sein (Standard).</string>
+    <string name="more_mute_hint">Beim Streamen sind nur die Lautsprecher zu hören.</string>
+    <string name="hint_upnp">Bei Sonos muss UPnP an sein (ist es ab Werk): Sonos-App &gt; Konto &gt; Datenschutz und Sicherheit &gt; Verbindungssicherheit.</string>
     <string name="hint_lossless">Verlustfreie Übertragung (PCM). Der Ton kommt etwas später am Lautsprecher an: für Musik ideal, für Videos nicht lippensynchron.</string>
-    <string name="hint_all_apps">Alle Apps: einmal \"Kabelloses Debugging\" in den Entwickleroptionen einschalten und koppeln. Kein Root nötig. Danach schaltet die App es selbst wieder ein, auch nach einem Neustart. Die Entwickleroptionen müssen an bleiben; fragt Android nach dem WLAN, \"In diesem Netzwerk immer zulassen\" ankreuzen.</string>
+    <string name="hint_all_apps">Alle Apps: einmal „Kabelloses Debugging“ in den Entwickleroptionen einschalten und koppeln. Kein Root nötig. Danach schaltet die App es selbst wieder ein, auch nach einem Neustart. Die Entwickleroptionen müssen an bleiben; fragt Android nach dem WLAN, „In diesem Netzwerk immer zulassen“ ankreuzen.</string>
     <string name="last_report">Letzter Fehlerbericht</string>
     <string name="share">Teilen</string>
     <string name="save_downloads">In Downloads speichern</string>
@@ -156,28 +153,24 @@
     <string name="status_waiting_speaker">Warte auf Lautsprecher…</string>
     <string name="now_nothing">Gerade läuft nichts</string>
     <string name="now_enable_title">Titel &amp; Cover anzeigen</string>
-    <string name="now_enable_hint">Tippen zum Einschalten</string>
     <string name="power_start">Stream starten</string>
     <string name="power_stop">Stream stoppen</string>
     <string name="action_search">Lautsprecher suchen</string>
-    <string name="log_title">Log</string>
-    <string name="log_hint">Gibt es jederzeit, auch ohne Fehler. Er enthält IP-Adressen, Raumnamen und Gerätedaten.</string>
-    <string name="log_share">Log teilen</string>
+    <string name="log_title">Protokoll</string>
+    <string name="log_hint">Hilft, einen Fehler zu finden. Enthält IP-Adressen, Raumnamen und Gerätedaten.</string>
+    <string name="log_share">Protokoll teilen</string>
     <string name="log_building">Log wird erstellt…</string>
     <string name="log_failed">Log fehlgeschlagen: %1$s</string>
 
     <!-- Equalizer der App und Raumeinmessung -->
     <string name="off">Aus</string>
-    <string name="speaker_eq_title">Lautsprecher-Klang</string>
     <string name="eq_sub">Sub</string>
     <string name="eq_surround">Surround</string>
     <string name="eq_preset_bright">Hell</string>
     <string name="eq_preset_quiet">Leise</string>
-    <string name="live_eq_custom">Eigene Einstellung</string>
     <string name="live_eq_on">Equalizer an</string>
     <string name="live_eq_hint">Wirkt auf das, was das Handy streamt, bei jedem Lautsprecher</string>
     <string name="live_eq_draw">Einen Knopf greifen und über die Bänder ziehen</string>
-    <string name="room_title">Raumeinmessung</string>
     <string name="room_none">Noch nicht gemessen</string>
     <string name="room_running">Messe…</string>
     <string name="room_even">Gemessen · nichts zu korrigieren</string>
@@ -231,7 +224,7 @@
     <string name="sleep_hint_live">Stoppt den Stream nach so vielen Minuten.</string>
     <string name="sleep_hint_speaker">Stoppt nach so vielen Minuten, was der Lautsprecher spielt.</string>
     <string name="alarm_title">Wecker</string>
-    <string name="alarm_none">Keine</string>
+    <string name="alarm_none">Noch kein Wecker gestellt</string>
     <string name="alarm_add">Wecker hinzufügen</string>
     <string name="alarm_edit">Wecker</string>
     <string name="alarm_delete">Löschen</string>
@@ -332,7 +325,7 @@
     <string name="settings_home_edit">Anpassen</string>
     <string name="settings_connection">Verbindung</string>
     <string name="settings_reserve">Puffer am Lautsprecher</string>
-    <string name="settings_reserve_hint">Überbrückt kurze Stockungen im WLAN, damit der Ton nicht aussetzt. Je größer, desto später kommt der Ton. Gilt ab dem nächsten Start.</string>
+    <string name="settings_reserve_hint">Überbrückt kurze Stockungen im WLAN. Je größer, desto später kommt der Ton. Gilt ab dem nächsten Start.</string>
     <string name="reserve_short">Keiner</string>
     <string name="reserve_medium">1 s</string>
     <string name="reserve_long">2,5 s</string>
@@ -499,8 +492,8 @@
     <string name="check_speaker_good">%1$s antwortet in %2$d ms.</string>
     <string name="check_capture">Aufnahme aller Apps</string>
     <string name="check_capture_unpaired">Noch nicht gekoppelt. Sunus fragt beim ersten Start danach.</string>
-    <string name="check_capture_quiet">Die Medienlautstärke des Handys ist niedrig. In diesem Modus wird dann auch der Stream leise.</string>
-    <string name="check_capture_good">Gekoppelt, und die Medienlautstärke des Handys ist hoch genug.</string>
+    <string name="check_capture_quiet">Die Medienlautstärke für die Aufnahme steht auf %1$d %%, dadurch ist auch der Stream leise. Bei 100 %% bestimmt nur noch der Lautsprecher, wie laut es ist.</string>
+    <string name="check_capture_good">Läuft, die Medienlautstärke der Aufnahme steht auf %1$d %%.</string>
     <string name="check_stream">Laufender Stream</string>
     <string name="check_stream_good">Seit dem Start ohne Lücken.</string>
     <string name="check_stream_gaps">%1$d Lücken seit dem Start (längste Wartezeit %2$d ms), %3$d Stücke verworfen. Wenn das so bleibt, teile das Protokoll weiter unten.</string>
@@ -548,4 +541,30 @@
     <string name="announce_say">Ansagen</string>
     <string name="announce_err_speech">Die Sprachausgabe des Handys konnte das nicht vorlesen. Ist eine installiert (Android-Einstellungen: Text-in-Sprache)?</string>
     <string name="room_place_remove_sure">Noch einmal tippen: Platz und Messung entfernen</string>
+    <string name="msg_speaker_left">%1$s spielt jetzt etwas anderes. Der Stream ist beendet.</string>
+    <string name="msg_speaker_left_for">%1$s spielt jetzt etwas anderes (%2$s). Der Stream ist beendet.</string>
+    <string name="left_radio">Radio</string>
+    <string name="left_music">Musik</string>
+    <string name="msg_unreachable">%1$s ist nicht erreichbar. Ist das WLAN-Signal stark genug?</string>
+    <string name="msg_no_wifi">Das Handy ist in keinem WLAN. Nur dort kann der Lautsprecher den Stream abholen.</string>
+    <string name="status_no_wifi">Kein WLAN</string>
+    <string name="empty_no_wifi">Das Handy ist in keinem WLAN</string>
+    <string name="empty_no_wifi_hint">Sobald es verbunden ist, sucht Sunus von selbst.</string>
+    <string name="check_capture_ready">Gekoppelt und bereit. Die Lautstärke der Aufnahme prüft Sunus, sobald der Stream läuft.</string>
+    <string name="more_ip_hint">Falls die Suche ihn nicht findet: seine IP-Adresse in deinem Netz.</string>
+    <string name="action_search_hint">Findet alle Lautsprecher in diesem WLAN.</string>
+    <string name="action_search_go">Suchen</string>
+    <string name="speakers_missing">Lautsprecher hinzufügen</string>
+    <string name="settings_help">Gut zu wissen</string>
+    <string name="now_phone">Ton vom Handy</string>
+    <string name="now_hint_start">Unten den Stream starten</string>
+    <string name="now_hint_running">Spiel etwas am Handy ab</string>
+    <string name="now_hint_speaker">Zuerst einen Lautsprecher wählen</string>
+    <string name="now_enable">Einschalten</string>
+    <string name="now_offer_away">Nicht mehr anbieten</string>
+    <string name="check_all_good">Alles in Ordnung</string>
+    <plurals name="check_open">
+        <item quantity="one">%d Punkt lässt sich verbessern</item>
+        <item quantity="other">%d Punkte lassen sich verbessern</item>
+    </plurals>
 </resources>

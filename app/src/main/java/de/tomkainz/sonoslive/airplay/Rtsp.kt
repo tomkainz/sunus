@@ -1,12 +1,12 @@
 package de.tomkainz.sonoslive.airplay
 
+import de.tomkainz.sonoslive.Lan
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
-import java.net.Socket
 
 class RtspResponse(val code: Int, val reason: String, val headers: Map<String, String>, val body: ByteArray) {
     fun header(name: String) = headers[name.lowercase()]
@@ -65,7 +65,7 @@ class HapStream(private val input: InputStream, writeKey: ByteArray, readKey: By
  */
 class RtspClient(host: String, port: Int, private val userAgent: String = USER_AGENT) : Closeable {
 
-    private val socket = Socket()
+    private val socket = Lan.socket(host)
     private val output get() = socket.getOutputStream()
     private val input get() = socket.getInputStream()
     private var cipher: HapStream? = null

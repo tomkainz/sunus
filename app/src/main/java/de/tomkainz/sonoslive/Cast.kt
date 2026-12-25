@@ -5,7 +5,6 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.ArrayBlockingQueue
@@ -121,7 +120,7 @@ class CastChannel(
     init {
         val context = SSLContext.getInstance("TLS")
         context.init(null, arrayOf(TrustAnyDevice), SecureRandom())
-        val plain = Socket()
+        val plain = Lan.socket(host)
         plain.connect(InetSocketAddress(host, port), 4000)
         socket = context.socketFactory.createSocket(plain, host, port, true) as SSLSocket
         socket.soTimeout = 0
@@ -411,7 +410,7 @@ class CastDriver(private val speaker: Speaker, private val remembered: Remembere
     override fun check(stream: StreamEndpoint): SpeakerCheck {
         val c = channel ?: return SpeakerCheck.Fine("")
         if (!c.alive) return SpeakerCheck.Restart("connection to the Cast device lost")
-        if (appGone) return SpeakerCheck.Left
+        if (appGone) return SpeakerCheck.Left()
         // Status comes by itself, but asking keeps a device that went quiet from going unnoticed.
         if (now() - lastAsked >= STATUS_EVERY_MS && transportId.isNotEmpty()) {
             lastAsked = now()
@@ -425,7 +424,7 @@ class CastDriver(private val speaker: Speaker, private val remembered: Remembere
         return when (status.state) {
             "IDLE" -> when (status.idleReason) {
                 // Someone else did this on purpose.
-                "CANCELLED", "INTERRUPTED" -> SpeakerCheck.Left
+                "CANCELLED", "INTERRUPTED" -> SpeakerCheck.Left()
                 // Normal for a moment, before it starts to buffer.
                 null -> if (waited < LOAD_TIMEOUT_MS) SpeakerCheck.Fine("IDLE") else ended("idle since LOAD")
                 else -> ended(status.idleReason)

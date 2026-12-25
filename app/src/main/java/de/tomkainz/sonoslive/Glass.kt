@@ -22,7 +22,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -46,7 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 // The look: clear glass over the blurred cover of what plays, or over a dark, softly lit ground.
 // The glass itself has no colour. What is chosen or on is the pane that is filled with light.
 
-/** Everything the glass is made of. [fill] and [edge] run from the upper left to the lower right. */
+/** Everything the glass is made of. [fill] and [edge] run from the top down: the light comes from above. */
 @Immutable
 internal class Glass(
     /** The ground, and the light that lies on it. */
@@ -65,33 +64,39 @@ internal class Glass(
     /** No glass at all: plain areas without edge, blur or light, and nothing takes on the cover's colour. */
     val flat: Boolean = false,
     /** A display made of dots: everything has corners and a line around it. */
-    val square: Boolean = false
+    val square: Boolean = false,
+    /** What controls lie in, a little deeper than the pane around them: the track of a choice, a field to type in. */
+    val well: Color = track,
+    /** More contrast was asked for: every part has a plain line around it. */
+    val framed: Boolean = false,
+    /** The ground at the very top, where the light falls in. */
+    val sky: Color = ground
 )
 
 internal val DarkGlass = Glass(
-    ground = Color(0xFF141517), light = Color(0xFF34383E),
-    fill = listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f)),
-    edge = listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.28f)),
+    ground = Color(0xFF0B0C0E), light = Color(0xFF3A4048), sky = Color(0xFF1E2126),
+    fill = listOf(Color.White.copy(alpha = 0.125f), Color.White.copy(alpha = 0.075f)),
+    edge = listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.12f)),
     lit = listOf(Color(0xFFF4F5F7), Color(0xFFDCDFE4)),
-    litEdge = listOf(Color.White, Color.White.copy(alpha = 0.4f), Color.White.copy(alpha = 0.8f)),
+    litEdge = listOf(Color.White, Color.White.copy(alpha = 0.3f)),
     onLit = Color(0xFF17181A),
-    solid = listOf(Color(0xFF43464C), Color(0xFF2E3136)),
-    button = listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.12f)), onButton = Color.White,
+    solid = listOf(Color(0xFF34373D), Color(0xFF25282C)),
+    button = listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.11f)), onButton = Color.White,
     buttonOn = listOf(Color(0xFFFFFFFF), Color(0xFFD3D8DE)), onButtonOn = Color(0xFF17181A),
-    glow = Color(0xFFC9D6E6), track = Color.White.copy(alpha = 0.16f)
+    glow = Color(0xFFC9D6E6), track = Color.White.copy(alpha = 0.15f), well = Color.Black.copy(alpha = 0.28f)
 )
 
 internal val LightGlass = Glass(
-    ground = Color(0xFFE3E6EA), light = Color(0xFFF8F9FB),
-    fill = listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.52f)),
-    edge = listOf(Color.White, Color.White.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.10f)),
+    ground = Color(0xFFE0E4E9), light = Color(0xFFFFFFFF), sky = Color(0xFFF3F5F7),
+    fill = listOf(Color.White.copy(alpha = 0.86f), Color.White.copy(alpha = 0.66f)),
+    edge = listOf(Color.White, Color.White.copy(alpha = 0.7f), Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.11f)),
     lit = listOf(Color(0xFF34373C), Color(0xFF1D1F22)),
-    litEdge = listOf(Color.White.copy(alpha = 0.5f), Color.Transparent, Color.Black.copy(alpha = 0.3f)),
+    litEdge = listOf(Color.White.copy(alpha = 0.4f), Color.Transparent),
     onLit = Color.White,
     solid = listOf(Color(0xFFFFFFFF), Color(0xFFEFF1F4)),
     button = listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.62f)), onButton = Color(0xFF17181A),
     buttonOn = listOf(Color(0xFF2A2C30), Color(0xFF111214)), onButtonOn = Color.White,
-    glow = Color(0xFF6C7785), track = Color.Black.copy(alpha = 0.10f)
+    glow = Color(0xFF6C7785), track = Color.Black.copy(alpha = 0.10f), well = Color.Black.copy(alpha = 0.07f)
 )
 
 /** Black and white. The areas are thin veils over one colour, so that what lies on a card still stands out from it. */
@@ -102,7 +107,7 @@ internal val DarkFlat = Glass(
     solid = flat(Color(0xFF2A2A2C)),
     button = flat(Color.White.copy(alpha = 0.18f)), onButton = Color.White,
     buttonOn = flat(Color.White), onButtonOn = Color.Black,
-    glow = Color.Transparent, track = Color.White.copy(alpha = 0.2f), flat = true
+    glow = Color.Transparent, track = Color.White.copy(alpha = 0.2f), flat = true, well = Color.White.copy(alpha = 0.10f)
 )
 
 internal val LightFlat = Glass(
@@ -112,7 +117,7 @@ internal val LightFlat = Glass(
     solid = flat(Color(0xFFEDEDEF)),
     button = flat(Color.Black.copy(alpha = 0.08f)), onButton = Color.Black,
     buttonOn = flat(Color.Black), onButtonOn = Color.White,
-    glow = Color.Transparent, track = Color.Black.copy(alpha = 0.13f), flat = true
+    glow = Color.Transparent, track = Color.Black.copy(alpha = 0.13f), flat = true, well = Color.Black.copy(alpha = 0.07f)
 )
 
 private fun flat(color: Color) = listOf(color, color)
@@ -130,7 +135,7 @@ private fun lcd(ground: Color, ink: Color) = Glass(
     ground = ground, light = ground, fill = flat(Color.Transparent), edge = flat(ink),
     lit = flat(ink), litEdge = flat(ink), onLit = ground, solid = flat(ground),
     button = flat(ground), onButton = ink, buttonOn = flat(ink), onButtonOn = ground,
-    glow = Color.Transparent, track = ink.copy(alpha = 0.2f), flat = true, square = true
+    glow = Color.Transparent, track = ink.copy(alpha = 0.2f), flat = true, square = true, well = ink.copy(alpha = 0.12f)
 )
 
 private val CORNERS = RoundedCornerShape(4.dp)
@@ -148,7 +153,8 @@ internal fun Glass.plain(dark: Boolean): Glass {
     return Glass(
         ground, ground, listOf(face, face), listOf(line, line),
         if (dark) listOf(Color.White, Color.White) else listOf(Color.Black, Color.Black), listOf(line, line), if (dark) Color.Black else Color.White,
-        listOf(face, face), listOf(face, face), onButton, buttonOn, onButtonOn, glow, if (dark) Color(0xFF3C4046) else Color(0xFFD9DCE1), flat, square
+        listOf(face, face), listOf(face, face), onButton, buttonOn, onButtonOn, glow, if (dark) Color(0xFF3C4046) else Color(0xFFD9DCE1), flat, square,
+        well = if (dark) Color(0xFF3C4046) else Color(0xFFD9DCE1), framed = true
     )
 }
 
@@ -163,8 +169,8 @@ internal val LocalGlass = staticCompositionLocalOf { DarkGlass }
 internal fun Modifier.glass(shape: Shape, lit: Boolean = false): Modifier {
     val g = LocalGlass.current
     val form = shape.here()
-    return clip(form).background(Brush.linearGradient(if (lit) g.lit else g.fill))
-        .border(if (g.square) 1.5.dp else 1.dp, Brush.linearGradient(if (lit) g.litEdge else g.edge), form)
+    return clip(form).background(Brush.verticalGradient(if (lit) g.lit else g.fill))
+        .border(if (g.square) 1.5.dp else 1.dp, Brush.verticalGradient(if (lit) g.litEdge else g.edge), form)
 }
 
 /** A round button that does the main thing: brighter than a pane, as if lit from above. */
@@ -172,14 +178,14 @@ internal fun Modifier.glass(shape: Shape, lit: Boolean = false): Modifier {
 internal fun Modifier.buttonGlass(): Modifier = buttonGlass(LocalGlass.current)
 
 internal fun Modifier.buttonGlass(g: Glass): Modifier =
-    clip(CircleShape).background(Brush.verticalGradient(g.button)).border(1.dp, Brush.linearGradient(g.edge), CircleShape)
+    clip(CircleShape).background(Brush.verticalGradient(g.button)).border(1.dp, Brush.verticalGradient(g.edge), CircleShape)
 
 /** The same, but nothing shows through: for what lies over the page. */
 @Composable
 internal fun Modifier.solidGlass(shape: Shape): Modifier {
     val g = LocalGlass.current
     val form = shape.here()
-    return clip(form).background(Brush.linearGradient(g.solid)).border(1.dp, Brush.linearGradient(g.edge), form)
+    return clip(form).background(Brush.verticalGradient(g.solid)).border(1.dp, Brush.verticalGradient(g.edge), form)
 }
 
 @Composable

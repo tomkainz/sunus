@@ -1,5 +1,6 @@
 package de.tomkainz.sonoslive.airplay
 
+import de.tomkainz.sonoslive.Lan
 import de.tomkainz.sonoslive.AppState
 import de.tomkainz.sonoslive.AudioSink
 import java.net.BindException
@@ -26,8 +27,8 @@ class AirPlayStreamer(
     private val delayMs: Int = 0
 ) : AudioSink {
 
-    private val control = bindNear(6001)
-    private val timing = bindNear(6011)
+    private val control = bindNear(6001, host)
+    private val timing = bindNear(6011, host)
     private val random = SecureRandom()
 
     /**
@@ -410,15 +411,15 @@ class AirPlayStreamer(
         const val LATENCY_FRAMES = 22050L + RATE
 
         /** Ports near a known number, so a firewall rule or a test setup can name them. */
-        private fun bindNear(preferred: Int): DatagramSocket {
+        private fun bindNear(preferred: Int, host: String): DatagramSocket {
             for (port in preferred until preferred + 10) {
                 try {
-                    return DatagramSocket(port).apply { soTimeout = 1000 }
+                    return DatagramSocket(port).apply { soTimeout = 1000; Lan.bind(this, host) }
                 } catch (e: BindException) {
                     continue
                 }
             }
-            return DatagramSocket().apply { soTimeout = 1000 }
+            return DatagramSocket().apply { soTimeout = 1000; Lan.bind(this, host) }
         }
 
         /** The AirPlay speakers of the running stream. From the second on, they play in step. */

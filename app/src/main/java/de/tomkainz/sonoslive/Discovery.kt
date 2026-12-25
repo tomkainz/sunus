@@ -9,7 +9,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -200,6 +199,7 @@ object Discovery {
         val location = runCatching {
             DatagramSocket().use { socket ->
                 socket.soTimeout = 1200
+                Lan.bind(socket, ip)
                 val target = InetAddress.getByName(ip)
                 for (query in queries) socket.send(DatagramPacket(query, query.size, target, 1900))
                 val buffer = ByteArray(2048)
@@ -286,7 +286,7 @@ object Discovery {
     }
 
     private fun open(ip: String, port: Int) = try {
-        Socket().use { it.connect(InetSocketAddress(ip, port), 300) }
+        Lan.socket(ip).use { it.connect(InetSocketAddress(ip, port), 300) }
         true
     } catch (e: Exception) {
         false

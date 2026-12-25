@@ -816,7 +816,8 @@ class LiveStreamServer(private val preferredPort: Int = 8090) {
             }
         } catch (e: Exception) {
             // "Broken pipe" or "reset": the speaker hung up. "timed out": the network was gone.
-            ending = "${e.javaClass.simpleName}: ${e.message}"
+            // Our own stop closes the connection under it; that is not a fault.
+            if (running) ending = "${e.javaClass.simpleName}: ${e.message}"
             cut = running && e is IOException
             here = cutHere(e)
             if (cut && here) runCatching {

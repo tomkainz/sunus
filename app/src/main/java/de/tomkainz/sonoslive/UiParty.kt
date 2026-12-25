@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,14 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,10 +70,8 @@ internal fun PartyPage() {
         Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val link = address
             if (!on || link == null) {
-                Text(stringResource(R.string.party_title), style = MaterialTheme.typography.titleMedium.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
-                    color = c.onSurface, modifier = Modifier.fillMaxWidth())
-                Text(stringResource(R.string.party_intro), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp))
+                Text(stringResource(R.string.party_intro), style = MaterialTheme.typography.bodyLarge, color = c.onSurface,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp))
                 Button(onClick = { if (MusicLibrary.isAllowed(context)) Jukebox.start(context) else ask.launch(MusicLibrary.permission) },
                     modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.party_start)) }
             } else {
@@ -123,13 +118,9 @@ internal fun PartyPage() {
     Spacer(Modifier.height(10.dp))
     GlassCard(Modifier.fillMaxWidth(), ROW) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(stringResource(R.string.party_limit), style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.padding(top = 8.dp))
-            Text(stringResource(R.string.party_limit_hint), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-            Row(Modifier.padding(top = 10.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Jukebox.LIMITS.forEach { n ->
-                    TextPill(if (n == 0) stringResource(R.string.party_unlimited) else "$n", limit == n) { Jukebox.setLimit(n) }
-                }
-            }
+            RowText(stringResource(R.string.party_limit), stringResource(R.string.party_limit_hint), Modifier.padding(top = 8.dp))
+            Segments(Jukebox.LIMITS.toList(), limit, { if (it == 0) stringResource(R.string.party_unlimited) else "$it" }, Modifier.padding(top = 12.dp, bottom = 10.dp)) { Jukebox.setLimit(it) }
+            Hairline()
             SwitchRow(stringResource(R.string.party_fill), stringResource(R.string.party_fill_hint), fill) { Jukebox.setFill(it) }
         }
     }

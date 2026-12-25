@@ -1,5 +1,6 @@
 package de.tomkainz.sonoslive
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -16,13 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,15 +50,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal fun OnlyAppRow(running: Boolean) {
     val only by AppState.onlyApp.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
-    GlassCard(Modifier.fillMaxWidth().padding(top = 10.dp), ROW) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            ActionRow(
-                stringResource(R.string.only_app_title),
-                if (only.isEmpty()) stringResource(R.string.only_app_all) else stringResource(R.string.only_app_one, Shortcuts.label(only))
-            ) {
-                if (only.isNotEmpty()) TextButton(enabled = !running, onClick = { AppState.setOnlyApp("") }) { Text(stringResource(R.string.only_app_clear)) }
-                TextButton(enabled = !running, onClick = { picking = true }) { Text(stringResource(R.string.only_app_pick)) }
-            }
+    ActionRow(
+        stringResource(R.string.only_app_title),
+        if (only.isEmpty()) stringResource(R.string.only_app_all) else stringResource(R.string.only_app_one, Shortcuts.label(only))
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (only.isNotEmpty()) SmallButton(stringResource(R.string.only_app_clear), enabled = !running) { AppState.setOnlyApp("") }
+            SmallButton(stringResource(R.string.only_app_pick), enabled = !running) { picking = true }
         }
     }
     if (picking) AppPicker(R.string.only_app_title, R.string.only_app_hint, all = true, onPick = { AppState.setOnlyApp(it) }) { picking = false }
@@ -67,15 +64,10 @@ internal fun OnlyAppRow(running: Boolean) {
 
 /** A row of choices under a title and what it means. */
 @Composable
-private fun <T> ChoiceRow(title: String, hint: String, choices: List<T>, chosen: T, name: @Composable (T) -> String, onChoose: (T) -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Column(Modifier.padding(vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-        Text(hint, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-        // All of them side by side at the same width: nothing runs out of the card.
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (choice in choices) Chip(name(choice), choice == chosen, Modifier.weight(1f)) { onChoose(choice) }
-        }
+internal fun <T> ChoiceRow(title: String, hint: String, choices: List<T>, chosen: T, name: @Composable (T) -> String, onChoose: (T) -> Unit) {
+    Column(Modifier.padding(vertical = 10.dp)) {
+        RowText(title, hint)
+        Segments(choices, chosen, name, Modifier.padding(top = 12.dp), onChoose = onChoose)
     }
 }
 
@@ -127,40 +119,40 @@ internal fun SystemCheckCard() {
     }
     GlassCard(Modifier.fillMaxWidth(), ROW) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.check_title), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                    Text(stringResource(R.string.check_hint), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                }
-                if (running) CircularProgressIndicator(Modifier.padding(horizontal = 14.dp).size(20.dp), strokeWidth = 2.dp, color = c.onSurface)
-                else TextButton(onClick = { SystemCheck.run(context) }) { Text(stringResource(R.string.check_again)) }
+            // How it stands in one line; what each part says is under it.
+            val open = items.orEmpty().count { it.grade != SystemCheck.Grade.GOOD }
+            val sum = when {
+                items == null -> stringResource(R.string.check_hint)
+                open == 0 -> stringResource(R.string.check_all_good)
+                else -> pluralStringResource(R.plurals.check_open, open, open)
             }
-            items?.forEach { item ->
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowText(stringResource(R.string.check_title), sum, Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                if (running) CircularProgressIndicator(Modifier.padding(horizontal = 14.dp).size(20.dp), strokeWidth = 2.dp, color = c.onSurface)
+                else SmallButton(stringResource(R.string.check_again)) { SystemCheck.run(context) }
+            }
+            // What needs doing comes first.
+            items?.sortedBy { it.grade == SystemCheck.Grade.GOOD }?.forEach { item ->
+                Hairline(Modifier.padding(vertical = 10.dp))
+                val good = item.grade == SystemCheck.Grade.GOOD
                 val grade = stringResource(when (item.grade) {
                     SystemCheck.Grade.GOOD -> R.string.check_grade_good
                     SystemCheck.Grade.WARN -> R.string.check_grade_warn
                     SystemCheck.Grade.BAD -> R.string.check_grade_bad
                 })
                 Row(verticalAlignment = Alignment.Top) {
-                    // A tick for what is fine, an exclamation mark for the rest: read aloud as what it means.
-                    Box(Modifier.padding(top = 1.dp).size(22.dp).semantics { contentDescription = grade }, contentAlignment = Alignment.Center) {
-                        when (item.grade) {
-                            SystemCheck.Grade.GOOD -> CheckGlyph()
-                            else -> Text("!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                                color = if (item.grade == SystemCheck.Grade.BAD) c.error else c.onSurface)
+                    // A tick for what is fine, a lit exclamation mark for the rest: read aloud as what it means.
+                    Box(Modifier.semantics { contentDescription = grade }) {
+                        Badge(lit = !good) { ink ->
+                            if (good) Symbol(Sign.CHECK, ink, 15.dp)
+                            else Text("!", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ink)
                         }
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(item.title, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-                        Text(item.text, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                    }
-                    item.fix?.let { fix ->
-                        TextButton(onClick = {
-                            fixing = true
-                            SystemCheck.open(context, fix)
-                        }) { Text(stringResource(R.string.check_fix)) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f).padding(top = 3.dp)) {
+                        RowText(item.title, item.text)
+                        item.fix?.let { fix -> SmallButton(stringResource(R.string.check_fix), Modifier.padding(top = 2.dp)) { fixing = SystemCheck.open(context, fix) } }
                     }
                 }
             }
@@ -184,7 +176,7 @@ internal fun CaptureExplain(onContinue: () -> Unit) {
     ) {
         GlassCard(Modifier.widthIn(max = 560.dp).fillMaxWidth(), RoundedCornerShape(28.dp), solid = true) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.explain_title), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                Text(stringResource(R.string.explain_title), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
                 Text(stringResource(R.string.explain_lead), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
                 for (point in listOf(R.string.explain_sound_only, R.string.explain_stays_home, R.string.explain_every_time, R.string.explain_silent)) {
                     Row {

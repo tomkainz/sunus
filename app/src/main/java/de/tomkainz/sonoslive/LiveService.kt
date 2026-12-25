@@ -187,7 +187,7 @@ class LiveService : Service() {
         addressPending = false
         hurryUntil = 0
         srv.onCut = { here -> handler.post { hurry(here) } }
-        netWatch = NetWatch(this) { handler.post { networkChanged() } }.also { it.start() }
+        netWatch = NetWatch(this) { Lan.changed(); handler.post { networkChanged() } }.also { it.start() }
         pointSpeakerAtStream()
         playAlong(stream, speaker)
         startWatchdog()
@@ -208,10 +208,7 @@ class LiveService : Service() {
             AppState.status.value = getString(R.string.status_live_announce)
             return true
         }
-        // "Live" while only silence goes out. The error is already reported.
-        if (mode == CaptureMode.ALL_APPS) warnIfMediaVolumeLow()
-
-        val eng = CaptureEngine(this, srv) { handler.post { if (engine != null) stopEverything() } }
+        val eng = CaptureEngine(this, srv, onLive = { handler.postDelayed({ checkMediaVolume() }, VOLUME_CHECK_MS) }) { handler.post { if (engine != null) stopEverything() } }
         engine = eng
 
         if (mode == CaptureMode.STANDARD) {
@@ -267,6 +264,7 @@ class LiveService : Service() {
     private var lastSpeakerState = ""
     private var lastCheckError = ""
     private var ticks = 0
+    private var silencedFor = 0
     private var playingChecks = 0
 
     /** The device's ways in that have not had their turn in this stream. */
@@ -407,6 +405,7 @@ class LiveService : Service() {
                 }
                 // Once a minute, so the log shows how things went before something breaks.
                 if (++ticks % 24 == 0) AppState.log("Stream: ${server?.stats()}. ${deviceState()}")
+                raiseIfSilenced()
                 extras?.check()
                 checkSpeaker()
                 handler.postDelayed(this, 2500)
@@ -462,12 +461,17 @@ class LiveService : Service() {
                             pointAgain(target, stream)
                             cutHere = false
                         }
-                        SpeakerCheck.Left -> {
-                            AppState.log("The speaker left the stream for another source, stopping")
+                        is SpeakerCheck.Left -> {
+                            AppState.log("The speaker left the stream for another source (${check.source ?: "unknown"}${check.scheme.let { if (it.isEmpty()) "" else ", $it" }}), stopping")
                             // Someone switched source: end the stream, but do not
                             // stop the speaker, it is playing the new source now.
                             driver = null
-                            handler.post { stopEverything() }
+                            val told = whatItPlays(check.source)
+                            handler.post {
+                                stopEverything()
+                                // Otherwise the stream would seem to have ended for no reason.
+                                AppState.message.value = told
+                            }
                         }
                         is SpeakerCheck.Failed -> {
                             AppState.log("Speaker failed: ${check.reason}")
@@ -488,6 +492,19 @@ class LiveService : Service() {
                 }
             }
         }
+    }
+
+    /** What the user reads when the speaker was given something else to play. */
+    private fun whatItPlays(source: SonosPlaying.Source?): String {
+        val room = (playingTo ?: AppState.selected.value)?.room.orEmpty()
+        val name = when (source) {
+            SonosPlaying.Source.TV -> R.string.sonos_tv
+            SonosPlaying.Source.LINE_IN -> R.string.sonos_line_in
+            SonosPlaying.Source.RADIO -> R.string.left_radio
+            SonosPlaying.Source.MUSIC -> R.string.left_music
+            else -> return getString(R.string.msg_speaker_left, room)
+        }
+        return getString(R.string.msg_speaker_left_for, room, getString(name))
     }
 
     /** Android ended the speaker's connection, and it has not been pointed at the stream again since. */
@@ -577,24 +594,33 @@ class LiveService : Service() {
 
     // ---- Phone volume -----------------------------------------------------
 
-    // The saved volume lives in the preferences, so it comes back even if the
-    // process died while the phone was muted.
-    /**
-     * REMOTE_SUBMIX is captured after the phone's media volume is applied: in the
-     * emulator, volume 0 meant complete silence on the speaker, while "Live" was showing.
-     */
-    private fun warnIfMediaVolumeLow() {
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val volume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (volume * 2 >= am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) return
-        AppState.log("All apps: media volume is low ($volume)")
-        // A low volume may be on purpose, so say it once. Volume 0 can mean silence: every time.
+    /** Once the sound of all apps flows: does the phone turn it down before it gets here? See [MediaVolume]. */
+    private fun checkMediaVolume() {
+        if (AppState.source.value != CaptureMode.ALL_APPS || engine == null) return
+        val percent = MediaVolume.percent(this)
+        AppState.log("All apps: media volume of the capture is $percent %")
+        if (!MediaVolume.low(percent)) return
+        // A low one may be on purpose, so it is said once. The system check always says it, and can raise it.
         val prefs = prefs(this)
-        if (volume > 0 && prefs.getBoolean(KEY_VOLUME_HINT_SEEN, false)) return
+        if (prefs.getBoolean(KEY_VOLUME_HINT_SEEN, false)) return
         prefs.edit().putBoolean(KEY_VOLUME_HINT_SEEN, true).apply()
-        AppState.message.value = getString(R.string.msg_all_apps_volume)
+        AppState.message.value = getString(R.string.msg_all_apps_volume, percent)
     }
 
+    /**
+     * An app plays and nothing of it gets here, because the capture's volume is at 0: nobody could
+     * turn that up, the volume keys belong to the speaker now. One moment of silence is not enough
+     * for that, and a 0 with sound means nothing on this phone.
+     */
+    private fun raiseIfSilenced() {
+        val silenced = AppState.source.value == CaptureMode.ALL_APPS && engine != null && AppState.level.value == 0f &&
+            getSystemService(AudioManager::class.java).isMusicActive && MediaVolume.percent(this) == 0
+        silencedFor = if (silenced) silencedFor + 1 else 0
+        if (silencedFor == SILENCED_TICKS) MediaVolume.full(this)
+    }
+
+    // The saved volume lives in the preferences, so it comes back even if the
+    // process died while the phone was muted.
     private fun muteMusicStream() {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         prefs(this).edit().putInt(KEY_SAVED_VOLUME, am.getStreamVolume(AudioManager.STREAM_MUSIC)).apply()
@@ -754,6 +780,10 @@ class LiveService : Service() {
         const val EXTRA_RESULT_DATA = "resultData"
         private const val KEY_SAVED_VOLUME = "savedMusicVolume"
         private const val KEY_VOLUME_HINT_SEEN = "volumeHintSeen"
+        /** Android needs a moment to send the sound to the capture, and only then its volume is the one that is read. */
+        private const val VOLUME_CHECK_MS = 1500L
+        /** Looks of the watchdog in a row, so about five seconds. */
+        private const val SILENCED_TICKS = 3
 
         /** How long after a break the speaker is asked more often than usual. */
         private const val HURRY_MS = 12_000L

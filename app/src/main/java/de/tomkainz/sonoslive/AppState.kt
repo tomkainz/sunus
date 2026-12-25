@@ -136,6 +136,15 @@ object AppState {
     /** What the running stream carries; null while none runs. */
     val source = MutableStateFlow<CaptureMode?>(null)
     val status = MutableStateFlow("")
+
+    /** The start page offers to show titles and covers, until that is declined. */
+    val titleOffer = MutableStateFlow(true)
+
+    fun dropTitleOffer() {
+        titleOffer.value = false
+        prefs.edit().putBoolean("titleOffer", false).apply()
+    }
+
     val message = MutableStateFlow<String?>(null)
 
     /** Latest error report (see [Diagnose]), for sharing or saving. */
@@ -156,6 +165,19 @@ object AppState {
 
     fun text(id: Int, vararg args: Any): String = app.getString(id, *args)
 
+    /** What the user reads when a speaker did not do what it was told. "Failed to connect to /192.168…" helps nobody. */
+    fun problem(id: Int, e: Throwable, speaker: Speaker? = selected.value): String = when {
+        !Lan.unreachable(e) -> text(id, e.message ?: e.javaClass.simpleName)
+        !onLan() -> text(R.string.msg_no_wifi)
+        else -> text(R.string.msg_unreachable, speaker?.room ?: text(R.string.section_speaker))
+    }
+
+    /** Whether there is a Wi-Fi (or a cable) the speakers could be on. */
+    fun onLan(): Boolean = streamBaseOverride.value.isNotBlank() || Net.localIp(app, orAny = false) != null
+
+    /** The same, followed while the app is in front, for the pages. */
+    val lan = MutableStateFlow(true)
+
     fun init(context: Context) {
         app = context.applicationContext
         prefs = context.getSharedPreferences("sonoslive", Context.MODE_PRIVATE)
@@ -169,6 +191,7 @@ object AppState {
         volumeKeys.value = prefs.getBoolean("volumeKeys", true)
         startWithApp.value = prefs.getBoolean("startWithApp", true)
         menuFound.value = prefs.getBoolean("menuFound", false)
+        titleOffer.value = prefs.getBoolean("titleOffer", true)
         look.value = runCatching { Look.valueOf(prefs.getString("look", null)!!) }.getOrDefault(Look.DARK)
         look.value.tellSystem(context)
         skin.value = runCatching { Skin.valueOf(prefs.getString("skin", null)!!) }.getOrDefault(Skin.GLASS)
@@ -291,7 +314,7 @@ object AppState {
         extraVolumeJobs[speaker.udn] = scope.launch {
             delay(150)
             runCatching { SpeakerDrivers.control(speaker).setVolume(value) }
-                .onFailure { message.value = text(R.string.msg_volume_error, it.message ?: "") }
+                .onFailure { message.value = problem(R.string.msg_volume_error, it, speaker) }
         }
     }
 
@@ -424,7 +447,15 @@ object AppState {
 
     fun discover(context: Context) {
         if (searching.value) return
+        // Without a Wi-Fi there is nobody to be found, and the page says so.
+        if (!onLan()) {
+            log("Search: no Wi-Fi")
+            lan.value = false
+            return
+        }
         searching.value = true
+        // The search takes seconds; the one that is chosen already can say at once how loud it is.
+        if (selected.value != null) refreshVolume()
         scope.launch {
             try {
                 // 1. Quickly via SSDP and mDNS (multicast)
@@ -538,7 +569,7 @@ object AppState {
                 if (value.night != null && before?.night != value.night) sonos.setNightMode(value.night)
                 if (value.speech != null && before?.speech != value.speech) sonos.setSpeech(value.speech)
                 eqOnSpeaker = value
-            }.onFailure { message.value = text(R.string.msg_eq_error, it.message ?: "") }
+            }.onFailure { message.value = problem(R.string.msg_eq_error, it, speaker) }
         }
     }
 
@@ -562,7 +593,7 @@ object AppState {
                 target.setVolume(value)
                 // As in the Sonos app: changing the volume ends muting.
                 if (muted.value) setMuted(false)
-            }.onFailure { message.value = text(R.string.msg_volume_error, it.message ?: "") }
+            }.onFailure { message.value = problem(R.string.msg_volume_error, it) }
         }
     }
 
@@ -602,7 +633,7 @@ object AppState {
             runCatching { target.setMuted(on) }
                 .onFailure {
                     muted.value = !on
-                    message.value = text(R.string.msg_volume_error, it.message ?: "")
+                    message.value = problem(R.string.msg_volume_error, it)
                 }
         }
     }

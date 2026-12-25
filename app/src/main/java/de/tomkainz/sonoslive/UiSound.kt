@@ -1,16 +1,14 @@
 package de.tomkainz.sonoslive
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,23 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -57,9 +49,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -77,82 +70,39 @@ private val PRESETS = listOf(
 
 /**
  * The speaker's sound: presets, bass, treble, loudness, and on home theater
- * speakers night mode and speech enhancement. Folded until tapped; folded,
- * it shows a one-line summary.
+ * speakers night mode and speech enhancement.
  */
 @Composable
 internal fun EqCard(eq: Eq, levels: Map<String, Int> = emptyMap()) {
-    val c = MaterialTheme.colorScheme
-    val startOpen = LocalCardsOpen.current
-    var open by rememberSaveable { mutableStateOf(startOpen) }
     val preset = PRESETS.firstOrNull { it.bass == eq.bass && it.treble == eq.treble }
-    val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
-    GlassCard(Modifier.fillMaxWidth().animateContentSize(), ROW) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                EqGlyph()
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.speaker_eq_title), style = MaterialTheme.typography.titleMedium,
-                        color = c.onSurface)
-                    Text(eqSummary(eq, preset), style = MaterialTheme.typography.labelSmall,
-                        color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                ChevronGlyph(Modifier.rotate(turn))
+    PageCard {
+        Segments(PRESETS, preset, { stringResource(it.name) }) { p -> AppState.setEq(eq.copy(bass = p.bass, treble = p.treble)) }
+        Spacer(Modifier.height(12.dp))
+        EqSlider(stringResource(R.string.eq_bass), eq.bass) { AppState.setEq(eq.copy(bass = it)) }
+        EqSlider(stringResource(R.string.eq_treble), eq.treble) { AppState.setEq(eq.copy(treble = it)) }
+        // Only where a Sub or surround speakers belong to the room.
+        levels[SonosCenter.SUB]?.let { level ->
+            EqSlider(stringResource(R.string.eq_sub), level, max = 15) { SonosCenter.setLevel(SonosCenter.SUB, it) }
+        }
+        levels[SonosCenter.SURROUND]?.let { level ->
+            EqSlider(stringResource(R.string.eq_surround), level, max = 15) {
+                SonosCenter.setLevel(SonosCenter.SURROUND, it)
             }
-            if (open) {
-                Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PRESETS.forEach { p ->
-                            Chip(stringResource(p.name), p == preset, Modifier.weight(1f)) {
-                                AppState.setEq(eq.copy(bass = p.bass, treble = p.treble))
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    EqSlider(stringResource(R.string.eq_bass), eq.bass) { AppState.setEq(eq.copy(bass = it)) }
-                    EqSlider(stringResource(R.string.eq_treble), eq.treble) { AppState.setEq(eq.copy(treble = it)) }
-                    // Only where a Sub or surround speakers belong to the room.
-                    levels[SonosCenter.SUB]?.let { level ->
-                        EqSlider(stringResource(R.string.eq_sub), level, max = 15) { SonosCenter.setLevel(SonosCenter.SUB, it) }
-                    }
-                    levels[SonosCenter.SURROUND]?.let { level ->
-                        EqSlider(stringResource(R.string.eq_surround), level, max = 15) {
-                            SonosCenter.setLevel(SonosCenter.SURROUND, it)
-                        }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = c.outlineVariant)
-                    SwitchRow(stringResource(R.string.eq_loudness), stringResource(R.string.eq_loudness_hint),
-                        eq.loudness) { AppState.setEq(eq.copy(loudness = it)) }
-                    eq.night?.let { on ->
-                        SwitchRow(stringResource(R.string.eq_night), stringResource(R.string.eq_night_hint), on) {
-                            AppState.setEq(eq.copy(night = it))
-                        }
-                    }
-                    eq.speech?.let { on ->
-                        SwitchRow(stringResource(R.string.eq_speech), stringResource(R.string.eq_speech_hint), on) {
-                            AppState.setEq(eq.copy(speech = it))
-                        }
-                    }
-                }
+        }
+        Hairline(Modifier.padding(top = 10.dp, bottom = 4.dp))
+        SwitchRow(stringResource(R.string.eq_loudness), stringResource(R.string.eq_loudness_hint),
+            eq.loudness) { AppState.setEq(eq.copy(loudness = it)) }
+        eq.night?.let { on ->
+            SwitchRow(stringResource(R.string.eq_night), stringResource(R.string.eq_night_hint), on) {
+                AppState.setEq(eq.copy(night = it))
+            }
+        }
+        eq.speech?.let { on ->
+            SwitchRow(stringResource(R.string.eq_speech), stringResource(R.string.eq_speech_hint), on) {
+                AppState.setEq(eq.copy(speech = it))
             }
         }
     }
-}
-
-@Composable
-private fun eqSummary(eq: Eq, preset: Preset?): String {
-    val parts = mutableListOf(
-        preset?.let { stringResource(it.name) }
-            ?: stringResource(R.string.eq_summary, signed(eq.bass), signed(eq.treble))
-    )
-    if (eq.loudness) parts += stringResource(R.string.eq_loudness)
-    if (eq.night == true) parts += stringResource(R.string.eq_night_short)
-    if (eq.speech == true) parts += stringResource(R.string.eq_speech_short)
-    return parts.joinToString(" · ")
 }
 
 /** With a real minus sign, so +3 and −3 are the same width (with [TABULAR]). */
@@ -168,11 +118,12 @@ internal fun Chip(text: String, selected: Boolean, modifier: Modifier, onClick: 
     Box(
         modifier
             .height(40.dp)
-            .glass(CircleShape, lit = selected)
+            .clip(CircleShape.here())
+            .background(if (selected) Brush.verticalGradient(LocalGlass.current.lit) else SolidColor(LocalGlass.current.well))
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp), maxLines = 1,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) LocalGlass.current.onLit else c.onSurface)
     }
@@ -180,24 +131,17 @@ internal fun Chip(text: String, selected: Boolean, modifier: Modifier, onClick: 
 
 /** The whole row switches, not just the switch. */
 @Composable
-internal fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val c = MaterialTheme.colorScheme
+internal fun SwitchRow(title: String, hint: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 8.dp),
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-            Text(hint, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked, onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedTrackColor = c.primary, checkedThumbColor = c.onPrimary)
-        )
+        RowText(title, hint, Modifier.weight(1f), dimmed = !enabled)
+        Spacer(Modifier.width(14.dp))
+        OnOff(checked, enabled)
     }
 }
 
@@ -205,8 +149,9 @@ internal fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: 
 private fun EqSlider(label: String, value: Int, max: Int = 10, onChange: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant,
-            modifier = Modifier.width(56.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = c.onSurface, maxLines = 1, softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = capped(9.sp, 9.dp), maxFontSize = 13.sp, stepSize = 0.25.sp),
+            modifier = Modifier.width(68.dp))
         CenterSlider(value, label, max, onChange, Modifier.weight(1f))
         Text(signed(value), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR),
             color = if (value == 0) c.onSurfaceVariant else c.primary,

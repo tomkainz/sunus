@@ -139,6 +139,9 @@ object SonosXml {
         else -> SonosPlaying.Source.MUSIC
     }
 
+    /** The kind of address alone, for the log: "x-rincon-queue". What is played is nobody's business. */
+    fun scheme(uri: String): String = uri.substringBefore(':', "").take(40)
+
     /**
      * Title and artist from the track's (unescaped) metadata. A radio station sends
      * what is on air as one line, "Artist - Title", and its own name with the station.

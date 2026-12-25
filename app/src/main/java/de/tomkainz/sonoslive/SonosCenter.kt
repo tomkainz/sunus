@@ -140,7 +140,7 @@ object SonosCenter {
                 AppState.log("Sonos: $what")
             } catch (e: Exception) {
                 AppState.log("Sonos: $what failed: ${e.javaClass.simpleName}: ${e.message}")
-                AppState.message.value = AppState.text(R.string.msg_sonos_error, e.message ?: e.javaClass.simpleName)
+                AppState.message.value = AppState.problem(R.string.msg_sonos_error, e)
             }
             // The speaker needs a moment before it reports the new state.
             delay(400)
@@ -235,7 +235,7 @@ object SonosCenter {
         volumeJobs[room.udn] = AppState.scope.launch {
             delay(150)
             runCatching { SonosHome(room.ip).setVolume(volume) }
-                .onFailure { AppState.message.value = AppState.text(R.string.msg_volume_error, it.message ?: "") }
+                .onFailure { AppState.message.value = AppState.problem(R.string.msg_volume_error, it) }
         }
     }
 
@@ -249,7 +249,7 @@ object SonosCenter {
         levelJob = AppState.scope.launch {
             delay(150)
             runCatching { SonosHome(speaker.ip).setLevel(type, level) }
-                .onFailure { AppState.message.value = AppState.text(R.string.msg_eq_error, it.message ?: "") }
+                .onFailure { AppState.message.value = AppState.problem(R.string.msg_eq_error, it) }
         }
     }
 

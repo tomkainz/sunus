@@ -14,8 +14,8 @@ android {
         // AudioPlaybackCapture exists from Android 10
         minSdk = 29
         targetSdk = 37
-        versionCode = 57
-        versionName = "2.0-beta"
+        versionCode = 59
+        versionName = "2.1-beta"
     }
 
     // The key and its password are only stored locally, not in the repository:

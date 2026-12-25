@@ -43,18 +43,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // ---- Scenes: a state of everything under a name -----------------------------
@@ -164,13 +161,13 @@ internal fun SceneDialog(existing: Scene?, inputs: Set<SonosPlaying.Source>, onC
         GlassCard(Modifier.widthIn(max = 560.dp).fillMaxWidth(), RoundedCornerShape(28.dp), solid = true) {
             Column(Modifier.padding(vertical = 20.dp)) {
                 Text(stringResource(if (existing == null) R.string.scene_new else R.string.scene_edit),
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold), color = c.onSurface,
+                    style = MaterialTheme.typography.titleLarge, color = c.onSurface,
                     modifier = Modifier.padding(horizontal = 24.dp))
                 // The buttons stay in reach below, whatever the keyboard leaves of the rest.
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
                     OutlinedTextField(
                         value = scene.name, onValueChange = { scene = scene.copy(name = it.take(Scenes.NAME_LENGTH)) }, singleLine = true,
-                        shape = RoundedCornerShape(14.dp), placeholder = { Text(stringResource(R.string.scene_name)) },
+                        shape = RoundedCornerShape(16.dp).here(), colors = fieldColors(), placeholder = { Text(stringResource(R.string.scene_name)) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth().padding(top = 14.dp)
                     )

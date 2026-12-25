@@ -6,7 +6,26 @@ An Android app that plays your phone's audio live on a Sonos speaker. The phone 
 
 The first Sonos Bridge needed a Linux machine as the Bluetooth receiver. Here the phone does that job itself.
 
-Current release: version 2.0, beta. On top of streaming the phone's audio it now has an equalizer and room tuning, a player for the music stored on the phone, several speakers at once, Sonos controls, announcements and a new interface: see [New in 2.0](#new-in-20). Most of this was built and tried in the Android emulator against simulated speakers and only partly on real ones: see [What has been tested](#what-has-been-tested). The connections to UPnP, Google Cast and AirPlay speakers (such as HomePod) are still alpha: they may not work on every speaker yet.
+Current release: version 2.1, beta: fixes and a calmer look for 2.0, see [New in 2.1](#new-in-21). On top of streaming the phone's audio it now has an equalizer and room tuning, a player for the music stored on the phone, several speakers at once, Sonos controls, announcements and a new interface: see [New in 2.0](#new-in-20). Most of this was built and tried in the Android emulator against simulated speakers and only partly on real ones: see [What has been tested](#what-has-been-tested). The connections to UPnP, Google Cast and AirPlay speakers (such as HomePod) are still alpha: they may not work on every speaker yet.
+
+## New in 2.1
+
+**Fixed**
+
+- With a VPN or mobile data next to the Wi-Fi, the app could look for the speaker in the wrong network. It now always takes the network the speaker is on.
+- The stream ended without a word when the speaker was switched to something else. The app now says so and names what plays.
+- "All apps" could stream silence or warn about the volume for no reason. Only the volume of the capture counts now, and the app raises it when it stands at 0.
+- Without Wi-Fi the app says so, and searches by itself once it is back.
+- The hint about a missing permission no longer appears before you have answered Android's question.
+- "Wireless debugging" could not be opened on some phones.
+
+**Look**
+
+- Switches, buttons and cards look the same on every page, on a darker, calmer background.
+- When nothing plays, the start page shows a picture of your speaker.
+- The settings, the speakers page and the pairing steps are sorted anew.
+
+2.1 installs as an update over 2.0 Beta.
 
 ## New in 2.0
 
@@ -128,9 +147,11 @@ Android restricts background apps from starting activities, so the sending app m
 - UPnP enabled in the Sonos app under Account > Privacy & Security > Connection Security (default)
 - From Android 17: the local network permission
 
-Versions up to 1.6 Beta were tested with Android 17 and a Sonos Play:1 running S2 software. For 2.0 see below.
+Versions up to 1.6 Beta were tested with Android 17 and a Sonos Play:1 running S2 software. For 2.0 and 2.1 see below.
 
 ## What has been tested
+
+Version 2.1 was tested in the Android emulator against a simulated Play:1: the fixes above, the new look and the update from 2.0 Beta. It has not run on a real phone or a real speaker yet, and the fixes for a VPN or mobile data and for opening "Wireless debugging" could not be reproduced there.
 
 Version 2.0 is a beta, and a large one. To be clear about what stands on what:
 

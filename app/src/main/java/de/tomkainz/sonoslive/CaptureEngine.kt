@@ -22,6 +22,8 @@ import de.tomkainz.sonoslive.adb.AdbManager
 class CaptureEngine(
     private val context: Context,
     private val server: LiveStreamServer,
+    /** The sound of all apps has begun to flow. */
+    private val onLive: () -> Unit = {},
     /** Called when capture ends by itself (error, helper gone), not after [stop]. */
     private val onEnded: () -> Unit
 ) {
@@ -202,6 +204,7 @@ class CaptureEngine(
                 }
             }
             AppState.status.value = context.getString(R.string.status_live_all_apps)
+            onLive()
             // Since 1.6-beta12 the helper says how much it can hold while the connection stalls.
             header.split(" ").getOrNull(3)?.toLongOrNull()?.let {
                 AppState.log("All apps: helper buffer ${it * 1000 / LiveStreamServer.RATE} ms")

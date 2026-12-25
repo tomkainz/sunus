@@ -8,6 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.TileService
@@ -26,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        asking = false
         refreshPermissions()
         // If the notification request came from "Start pairing", continue right away.
         val continuePairing = pairingAfterPermission
@@ -52,6 +57,28 @@ class MainActivity : ComponentActivity() {
         } else {
             measureAfterPermission = step
             microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /** Android's question about the permissions is open. */
+    private var asking = false
+
+    /** Follows the Wi-Fi while the app is in front. */
+    private val networks = object : ConnectivityManager.NetworkCallback() {
+        override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) = lanChanged()
+        override fun onLost(network: Network) = lanChanged()
+    }
+
+    private fun lanChanged() {
+        Lan.changed()
+        val on = AppState.onLan()
+        val back = on && !AppState.lan.value
+        if (on != AppState.lan.value) AppState.log(if (on) "Wi-Fi is there" else "No Wi-Fi")
+        AppState.lan.value = on
+        // What was looked for in vain is looked for again.
+        if (back) {
+            AppState.discover(applicationContext)
+            connectAhead()
         }
     }
 
@@ -105,6 +132,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
+        lanChanged()
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerNetworkCallback(NetworkRequest.Builder().build(), networks)
+        }
         NowPlaying.start(this)
         SonosCenter.start()
     }
@@ -157,17 +188,24 @@ class MainActivity : ComponentActivity() {
             LiveTile.startRequested = false
             if (!AppState.running.value) requestStart()
         }
-        // Connect ADB as soon as the app opens: finding the port takes
-        // a few seconds, so "Start" then begins immediately.
-        if (AppState.mode.value == CaptureMode.ALL_APPS && AppState.adbPaired.value && !AppState.running.value) {
-            val app = applicationContext
-            AppState.scope.launch { runCatching { AdbManager.connect(app) } }
-        }
+        connectAhead()
+    }
+
+    /**
+     * Connect ADB as soon as the app opens: finding the port takes a few seconds, so "Start"
+     * then begins immediately. Without a Wi-Fi Android keeps wireless debugging off, and the
+     * search for it would only go through every port of the phone for nothing.
+     */
+    private fun connectAhead() {
+        if (AppState.mode.value != CaptureMode.ALL_APPS || !AppState.adbPaired.value || AppState.running.value || !AppState.onLan()) return
+        val app = applicationContext
+        AppState.scope.launch { runCatching { AdbManager.connect(app) } }
     }
 
     override fun onStop() {
         super.onStop()
         visible = false
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks) }
         Announcement.leave()
         // The widget names the title as long as the stream runs.
         // The same for the equalizer that is remembered for each app.
@@ -187,6 +225,10 @@ class MainActivity : ComponentActivity() {
         AppState.log("Start pressed: ${AppState.mode.value}, speaker ${AppState.selected.value?.room}")
         if (AppState.selected.value == null) {
             AppState.message.value = getString(R.string.msg_pick_speaker)
+            return
+        }
+        if (!AppState.onLan()) {
+            AppState.message.value = getString(R.string.msg_no_wifi)
             return
         }
         when (AppState.mode.value) {
@@ -243,13 +285,15 @@ class MainActivity : ComponentActivity() {
         val missing = needed(withMicrophone).filterNot { granted(it) }
         if (missing.isNotEmpty()) {
             AppState.log("Asking for permissions: ${missing.joinToString()}")
+            asking = true
             permissionLauncher.launch(missing.toTypedArray())
         }
     }
 
     private fun refreshPermissions() {
         val networkOk = Build.VERSION.SDK_INT < 37 || granted("android.permission.ACCESS_LOCAL_NETWORK")
-        if (!networkOk) {
+        // Not while Android's own question is still on the screen: nobody has said no yet.
+        if (!networkOk && !asking) {
             AppState.message.value = getString(R.string.msg_need_network)
         }
     }
@@ -298,8 +342,8 @@ class MainActivity : ComponentActivity() {
             val intent = Intent(TileService.ACTION_QS_TILE_PREFERENCES)
                 .setClassName(SETTINGS, "$SETTINGS.qstile.QSTileLongPressGatewayActivity")
                 .putExtra(Intent.EXTRA_COMPONENT_NAME, tile)
-            val opened = runCatching { startActivity(intent) }
-            if (opened.isSuccess) {
+            // Makers with settings of their own (OPPO, for one) have the tile but not this page.
+            if (intent.resolveActivity(packageManager) != null && runCatching { startActivity(intent) }.isSuccess) {
                 // On some devices the gateway accepts the intent and still
                 // opens nothing. If the app is still in front afterwards: Developer options.
                 window.decorView.postDelayed({
@@ -310,7 +354,7 @@ class MainActivity : ComponentActivity() {
                 }, OPEN_CHECK_MS)
                 return
             }
-            AppState.log("Cannot open Wireless debugging directly: ${opened.exceptionOrNull()}")
+            AppState.log("This phone has no direct way to Wireless debugging, opening Developer options")
         } else {
             AppState.log("No tile for Wireless debugging, opening Developer options")
         }

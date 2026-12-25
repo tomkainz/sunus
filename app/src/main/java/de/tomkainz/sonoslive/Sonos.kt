@@ -5,10 +5,8 @@ import android.net.wifi.WifiManager
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.SocketTimeoutException
-import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -114,6 +112,7 @@ object Ssdp {
             DatagramSocket().use { socket ->
                 socket.reuseAddress = true
                 socket.soTimeout = 500
+                Lan.bind(socket)
                 val target = InetAddress.getByName(ADDR)
 
                 // Send several times: UDP multicast often gets lost on Wi-Fi.
@@ -161,7 +160,7 @@ object Ssdp {
     }.getOrNull()
 
     private fun describe(location: String, ip: String): Speaker? = try {
-        val conn = (URL(location).openConnection() as HttpURLConnection).apply {
+        val conn = Lan.open(location).apply {
             connectTimeout = 3000
             readTimeout = 3000
         }

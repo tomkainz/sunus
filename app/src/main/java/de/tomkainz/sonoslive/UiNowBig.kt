@@ -37,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +56,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -145,28 +143,24 @@ internal fun NowBig(
         Ground(light, moves)
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth()
-                .padding(horizontal = MARGIN),
+                .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // The way back stays where it is; what is below it scrolls, and dissolves under it instead of running into the clock.
             val scroll = rememberScrollState()
             val closeLabel = stringResource(R.string.close)
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = MARGIN).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconSpot(onClick = close, modifier = Modifier.semantics { contentDescription = closeLabel }) { ChevronGlyph(color = c.onBackground) }
-                Text(
-                    where.replace(" · ", " • ").uppercase(), color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-                    modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = where }
-                )
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { WhereLine(where, align = TextAlign.Center) }
                 Spacer(Modifier.size(48.dp))
             }
             Column(
-                Modifier.weight(1f).fillMaxWidth().fadesAtTop { scroll.value > 0 }.verticalScroll(scroll).padding(bottom = 24.dp),
+                Modifier.weight(1f).fillMaxWidth().fadesAtTop { scroll.value > 0 }.verticalScroll(scroll)
+                    // Inside what scrolls, or the light around the cover would end at a straight line.
+                    .padding(start = MARGIN, end = MARGIN, bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-            BigCover(what.art, what.playing, Modifier.padding(top = 10.dp).skips(
+            BigCover(what.art, what.playing, Modifier.padding(top = 20.dp).skips(
                 { forward: Boolean -> (if (forward) what.next else what.previous)?.invoke(); Unit }
                     .takeIf { what.next != null || what.previous != null }
             ))
@@ -196,10 +190,10 @@ internal fun NowBig(
             }
             if (volume != null) VolumeControls(volume, muted, onSetVolume)
 
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                TextPill(stringResource(R.string.lyrics_tab), !showQueue || upcoming.isEmpty()) { showQueue = false }
-                if (upcoming.isNotEmpty()) TextPill(stringResource(R.string.queue_tab), showQueue) { showQueue = true }
-            }
+            if (upcoming.isNotEmpty()) Segments(
+                listOf(false, true), showQueue, { stringResource(if (it) R.string.queue_tab else R.string.lyrics_tab) },
+                Modifier.widthIn(max = 360.dp).padding(top = 16.dp, bottom = 12.dp), role = Role.Tab
+            ) { showQueue = it } else Spacer(Modifier.height(18.dp))
             if (showQueue && upcoming.isNotEmpty()) QueueBlock(upcoming, shuffle) { Player.play(context, queue, index + 1 + it) }
             else LyricsBlock(what, late)
             }
@@ -243,7 +237,7 @@ private fun BigCover(art: Bitmap?, playing: Boolean, modifier: Modifier) {
             art.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
             modifier = frame
                 .dropShadow(shape) {
-                    radius = 30.dp.toPx()
+                    radius = 24.dp.toPx()
                     spread = 2.dp.toPx()
                     color = glow
                     // The light goes down with the music.
@@ -252,7 +246,8 @@ private fun BigCover(art: Bitmap?, playing: Boolean, modifier: Modifier) {
                 .clip(shape)
         )
     } else {
-        Box(frame.glass(shape), contentAlignment = Alignment.Center) { NoteGlyph(c.onSurfaceVariant, 84.dp) }
+        val speaker by AppState.selected.collectAsStateWithLifecycle()
+        SpeakerShot(speaker, frame, shape) { NoteGlyph(c.onSurfaceVariant, 84.dp) }
     }
 }
 
@@ -268,11 +263,9 @@ private fun LyricsBlock(what: Playing, late: Long) {
     val quiet = MaterialTheme.typography.bodyMedium
     when (val found = if (enabled) state else Lyrics.State.Off) {
         Lyrics.State.Off -> GlassCard(Modifier.fillMaxWidth(), ROW) {
-            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
                 Text(stringResource(R.string.lyrics_offer), style = quiet, color = c.onSurfaceVariant)
-                TextButton(onClick = { Lyrics.setEnabled(true) }, modifier = Modifier.align(Alignment.End)) {
-                    Text(stringResource(R.string.lyrics_enable))
-                }
+                SmallButton(stringResource(R.string.lyrics_enable), Modifier.padding(top = 4.dp)) { Lyrics.setEnabled(true) }
             }
         }
         Lyrics.State.Loading -> Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {

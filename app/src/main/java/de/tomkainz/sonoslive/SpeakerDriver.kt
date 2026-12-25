@@ -18,8 +18,8 @@ sealed interface SpeakerCheck {
     /** The speaker stopped: point it at the stream again. */
     data class Restart(val reason: String) : SpeakerCheck
 
-    /** Somebody chose something else on the speaker. Leave it alone and end the stream. */
-    data object Left : SpeakerCheck
+    /** Somebody chose something else on the speaker: [source], if it says. Leave it alone and end the stream. */
+    data class Left(val source: SonosPlaying.Source? = null, val scheme: String = "") : SpeakerCheck
 
     /** Nothing worked. [reason] goes into the report, [cause] decides its code. */
     data class Failed(val reason: String, val cause: Exception? = null) : SpeakerCheck
@@ -123,7 +123,7 @@ class SonosDriver(private val speaker: Speaker) : SpeakerDriver {
             current.isNotEmpty() && current != stream.url -> {
                 // Someone switched source: do not stop the speaker, it plays the new source now.
                 target = null
-                SpeakerCheck.Left
+                SpeakerCheck.Left(SonosXml.source(current, stream.url).takeUnless { current.startsWith("x-rincon:") }, SonosXml.scheme(current))
             }
             state == "STOPPED" -> {
                 val line = "Sonos stopped (status ${sonos.transportStatus()})"
@@ -179,7 +179,7 @@ class SonosMemberDriver(private val speaker: Speaker, private val leader: Speake
         // Taken out of the group from elsewhere: it plays something else now, leave it alone.
         if (own.coordinator != lead) {
             joined = false
-            return SpeakerCheck.Left
+            return SpeakerCheck.Left()
         }
         return SpeakerCheck.Fine("PLAYING")
     }

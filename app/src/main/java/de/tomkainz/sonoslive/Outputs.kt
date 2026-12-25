@@ -92,11 +92,11 @@ class ExtraOutputs(private val context: Context, private var stream: StreamEndpo
                             AppLog.append("${slot.speaker.room}: pointing it at the stream again: ${check.reason}")
                             slot.driver.start(slot.stream)
                         }
-                        SpeakerCheck.Left -> {
+                        is SpeakerCheck.Left -> {
                             // Someone chose another source there: it plays that now, leave it alone.
                             slot.over = true
                             set(slot, OutputState.LEFT)
-                            AppState.log("${slot.speaker.room} left the stream for another source")
+                            AppState.log("${slot.speaker.room} left the stream for another source${check.scheme.let { if (it.isEmpty()) "" else " ($it)" }}")
                         }
                         is SpeakerCheck.Failed -> fail(slot, check.reason)
                     }

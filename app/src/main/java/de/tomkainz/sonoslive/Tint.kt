@@ -116,7 +116,7 @@ internal object Tint {
         return c
     }
 
-    private const val DEEPEST = 0.045f
+    private const val DEEPEST = 0.036f
     private const val PALEST = 0.62f
 
     /** Across the blurred copy of a cover. Drawn as large as the screen there is nothing left to see but its light. */
@@ -226,17 +226,21 @@ internal fun Ground(light: CoverLight, moving: Boolean, modifier: Modifier = Mod
         Crossfade(light.soft.takeIf { glass.light != glass.ground }, animationSpec = tween(1400), label = "ground") { cover ->
             // A layer of its own, so that its moving draws nothing else anew.
             if (cover == null) Box(Modifier.fillMaxSize().graphicsLayer {}.drawWithCache {
+                // Light that falls in from above and is gone halfway down: a room, not a picture.
+                val fall = Brush.verticalGradient(0f to glass.sky, 0.5f to lerp(glass.sky, glass.ground, 0.8f), 1f to glass.ground)
                 val reach = size.minDimension
-                val lights = listOf(Offset(0.2f, 0.05f) to 0.9f, Offset(0.98f, 0.38f) to 0.8f, Offset(0.85f, 0.9f) to 0.85f).map { (at, far) ->
+                val lights = listOf(Offset(0.72f, 0.04f) to 1.05f, Offset(0.04f, 0.3f) to 0.8f).mapIndexed { i, (at, far) ->
                     val middle = Offset(size.width * at.x, size.height * at.y)
+                    val strong = if (i == 0) 0.62f else 0.24f
+                    // Eased towards its end, or the eye sees a ring where it stops.
                     middle to Brush.radialGradient(
-                        0f to glass.light.copy(alpha = 0.9f), 0.45f to glass.light.copy(alpha = 0.5f), 1f to glass.light.copy(alpha = 0f),
-                        center = middle, radius = reach * far
+                        *Array(7) { val out = it / 6f; out to glass.light.copy(alpha = strong * (1f - out) * (1f - out)) }, center = middle, radius = reach * far
                     )
                 }
                 onDrawBehind {
+                    drawRect(fall)
                     lights.forEachIndexed { i, (middle, brush) ->
-                        translate(swing(17f + 6 * i, i.toFloat()) * 0.2f * reach, swing(23f + 5 * i, 2f * i) * 0.2f * reach) { drawCircle(brush, reach, middle) }
+                        translate(swing(17f + 6 * i, i.toFloat()) * 0.12f * reach, swing(23f + 5 * i, 2f * i) * 0.05f * reach) { drawCircle(brush, reach * 1.05f, middle) }
                     }
                 }
             }) else Box(Modifier.fillMaxSize().graphicsLayer {}.drawWithCache {

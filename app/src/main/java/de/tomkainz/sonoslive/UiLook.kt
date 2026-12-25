@@ -2,14 +2,12 @@ package de.tomkainz.sonoslive
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +29,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // The choice of how the app looks: what it is made of, shown as small pictures, and how bright it is.
@@ -52,11 +52,7 @@ internal fun LookChoice() {
             }
         }
     }
-    Row(Modifier.padding(top = 12.dp).sideways(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (value in Look.entries) {
-            TextPill(stringResource(value.title), look == value) { AppState.setLook(value, context) }
-        }
-    }
+    Segments(Look.entries.toList(), look, { stringResource(it.title) }, Modifier.padding(top = 10.dp)) { AppState.setLook(it, context) }
 }
 
 @Composable
@@ -71,11 +67,12 @@ private fun SkinTile(name: String, selected: Boolean, modifier: Modifier, onClic
             Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(15.dp))
                 .border(if (selected) 3.dp else 1.dp, if (selected) c.primary else c.outlineVariant, RoundedCornerShape(15.dp))
         ) { picture() }
-        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             // Also told by a sign, not by the frame alone.
-            if (selected) Symbol(Sign.CHECK, c.onSurface, 15.dp)
+            if (selected) Symbol(Sign.CHECK, c.onSurface, 13.dp)
             Text(
-                name, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                name, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = capped(9.sp, 9.dp), maxFontSize = 13.sp, stepSize = 0.25.sp),
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (selected) c.onSurface else c.onSurfaceVariant
             )
         }

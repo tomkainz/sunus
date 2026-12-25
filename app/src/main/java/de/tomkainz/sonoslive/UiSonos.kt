@@ -1,6 +1,5 @@
 package de.tomkainz.sonoslive
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,23 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -43,16 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -67,8 +54,9 @@ internal fun RoomsCard(rooms: List<SonosRoom>, selectedUdn: String, volumes: Map
     val along = others.filter { it.coordinator == own.coordinator }
     val summary = if (along.isEmpty()) stringResource(R.string.rooms_alone, own.name)
     else (listOf(own.name) + along.map { it.name }).joinToString(" + ")
-    FoldingCard(stringResource(R.string.rooms_title), summary, { RoomsGlyph() }) {
-        Text(stringResource(R.string.rooms_hint, own.name), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+    PageCard {
+        Text(summary, style = MaterialTheme.typography.titleLarge, color = c.onSurface, modifier = Modifier.padding(bottom = 4.dp))
+        Text(stringResource(R.string.rooms_hint, own.name), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
         others.forEach { room ->
             val joined = room.coordinator == own.coordinator
             Row(
@@ -78,12 +66,9 @@ internal fun RoomsCard(rooms: List<SonosRoom>, selectedUdn: String, volumes: Map
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(room.name, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, modifier = Modifier.weight(1f),
+                Text(room.name, style = MaterialTheme.typography.titleSmall, color = c.onSurface, modifier = Modifier.weight(1f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Switch(
-                    checked = joined, onCheckedChange = null, enabled = !busy,
-                    colors = SwitchDefaults.colors(checkedTrackColor = c.primary, checkedThumbColor = c.onPrimary)
-                )
+                OnOff(joined, !busy)
             }
             if (joined) {
                 volumes[room.udn]?.let { volume ->
@@ -103,16 +88,15 @@ internal fun SleepCard(secondsLeft: Int?, live: Boolean) {
     val c = MaterialTheme.colorScheme
     val minutesLeft = secondsLeft?.let { (it + 59) / 60 }
     val summary = if (minutesLeft == null) stringResource(R.string.off) else stringResource(R.string.sleep_left, minutesLeft)
-    FoldingCard(stringResource(R.string.sleep_title), summary, { MoonGlyph() }) {
+    PageCard {
+        // What is set stands large: this page is opened to look at that, or to change it.
+        Text(summary, style = MaterialTheme.typography.headlineMedium, color = if (minutesLeft == null) c.onSurfaceVariant else c.onSurface)
         Text(stringResource(if (live) R.string.sleep_hint_live else R.string.sleep_hint_speaker),
-            style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(stringResource(R.string.off), minutesLeft == null, Modifier.weight(1f)) { SonosCenter.setSleep(null) }
-            SLEEP_MINUTES.forEach { minutes ->
-                // The chip that was chosen is the smallest one that still covers what is left.
-                val chosen = minutesLeft != null && SLEEP_MINUTES.firstOrNull { it >= minutesLeft } == minutes
-                Chip("$minutes", chosen, Modifier.weight(1f)) { SonosCenter.setSleep(minutes) }
-            }
+            style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+        // The one that was chosen is the smallest one that still covers what is left. 0 is off.
+        val chosen = if (minutesLeft == null) 0 else SLEEP_MINUTES.firstOrNull { it >= minutesLeft }
+        Segments(listOf(0) + SLEEP_MINUTES, chosen, { if (it == 0) stringResource(R.string.off) else stringResource(R.string.home_sleep_minutes, it) }) {
+            SonosCenter.setSleep(it.takeIf { it > 0 })
         }
     }
 }
@@ -133,13 +117,7 @@ private fun recurrenceName(recurrence: String): String =
 @Composable
 internal fun AlarmsCard(alarms: List<SonosAlarm>, rooms: List<SonosRoom>, busy: Boolean, onEdit: (SonosAlarm?) -> Unit) {
     val c = MaterialTheme.colorScheme
-    val on = alarms.filter { it.enabled }
-    val summary = when {
-        alarms.isEmpty() -> stringResource(R.string.alarm_none)
-        on.isEmpty() -> stringResource(R.string.off)
-        else -> on.joinToString(" · ") { it.time.take(5) }
-    }
-    FoldingCard(stringResource(R.string.alarm_title), summary, { BellGlyph() }) {
+    PageCard {
         alarms.forEach { alarm ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(
@@ -155,17 +133,11 @@ internal fun AlarmsCard(alarms: List<SonosAlarm>, rooms: List<SonosRoom>, busy: 
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
-                Switch(
-                    checked = alarm.enabled, enabled = !busy,
-                    onCheckedChange = { SonosCenter.save(alarm.copy(enabled = it)) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = c.primary, checkedThumbColor = c.onPrimary)
-                )
+                OnOff(alarm.enabled, !busy) { SonosCenter.save(alarm.copy(enabled = it)) }
             }
         }
-        Row {
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { onEdit(null) }, enabled = !busy) { Text(stringResource(R.string.alarm_add)) }
-        }
+        if (alarms.isEmpty()) Text(stringResource(R.string.alarm_none), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+        SmallButton(stringResource(R.string.alarm_add), enabled = !busy) { onEdit(null) }
     }
 }
 
@@ -189,7 +161,7 @@ internal fun AlarmDialog(alarm: SonosAlarm?, roomUdn: String, onClose: () -> Uni
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(stringResource(if (alarm == null) R.string.alarm_add else R.string.alarm_edit),
-                    style = MaterialTheme.typography.titleMedium, color = c.onSurface, modifier = Modifier.fillMaxWidth())
+                    style = MaterialTheme.typography.titleLarge, color = c.onSurface, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 TimeInput(time)
                 RECURRENCES.chunked(2).forEach { row ->

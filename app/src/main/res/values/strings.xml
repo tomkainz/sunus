@@ -8,9 +8,9 @@
     <!-- Main screen -->
     <string name="mode_all_apps">All apps</string>
     <string name="mode_standard">Standard</string>
-    <string name="mode_all_apps_hint">Every app, even blocked ones · phone goes silent</string>
-    <string name="mode_standard_hint">No setup · some apps block capture</string>
-    <string name="mode_all_apps_unavailable">No setup · All apps needs Android 12 or newer</string>
+    <string name="mode_all_apps_hint">Plays every app, including those that block capture. The phone itself goes silent.</string>
+    <string name="mode_standard_hint">Works without setup, but some apps block capture.</string>
+    <string name="mode_all_apps_unavailable">Works without setup. All apps needs Android 12 or later.</string>
     <string name="status_searching">Searching for speakers…</string>
     <string name="status_no_speaker">No speaker selected</string>
     <string name="status_ready">Ready</string>
@@ -20,7 +20,7 @@
     <string name="status_live_all_apps">Live (all apps)</string>
     <string name="empty_searching">Searching Wi-Fi…</string>
     <string name="empty_none">No speaker found</string>
-    <string name="empty_hint">Tap to search · IP under ⋯</string>
+    <string name="empty_hint">Is it switched on and in the same Wi-Fi as the phone?</string>
 
     <!-- Messages -->
     <string name="report_share">Share report</string>
@@ -42,7 +42,6 @@
     <string name="volume_mute">Mute</string>
     <string name="volume_unmute">Unmute</string>
     <string name="eq_title">Equalizer</string>
-    <string name="eq_summary">Bass %1$s · Treble %2$s</string>
     <string name="eq_flat">Flat</string>
     <string name="eq_preset_bass">Bass</string>
     <string name="eq_preset_warm">Warm</string>
@@ -55,22 +54,20 @@
     <string name="eq_night_hint">Quiet parts louder, loud parts quieter</string>
     <string name="eq_speech">Speech Enhancement</string>
     <string name="eq_speech_hint">Clearer voices</string>
-    <string name="eq_night_short">Night</string>
-    <string name="eq_speech_short">Speech</string>
 
     <!-- More -->
-    <string name="more_ip">Speaker by IP</string>
+    <string name="more_ip">Add by address</string>
     <string name="ok">OK</string>
     <string name="more_now_playing">Show title and cover</string>
-    <string name="more_now_playing_hint">Play, pause and skip work without this. For title and cover Android asks for notification access; Sunus only uses the media controls and does not read your notifications. If Android blocks it: App info &gt; ⋮ &gt; Allow restricted settings.</string>
+    <string name="more_now_playing_hint">Needs Android\'s notification access; Sunus only uses the media controls. If Android blocks it: App info &gt; ⋮ &gt; Allow restricted settings.</string>
     <string name="more_automation">Control by other apps</string>
-    <string name="more_automation_hint">Tasker, Home Assistant and others can start and stop the stream and pick a speaker. Any app on this phone could do that, so leave it off if you don\'t need it.</string>
+    <string name="more_automation_hint">Tasker, Home Assistant and others can start and stop the stream and pick a speaker. Leave it off if you don\'t need it: any app on this phone could do that.</string>
     <string name="auto_off">Sunus: control by other apps is off. You can turn it on under ⋯.</string>
     <string name="auto_no_speaker">Sunus: no speaker found for %1$s.</string>
-    <string name="msg_all_apps_volume">All apps: if the sound is quiet or missing, turn up the phone\'s media volume.</string>
+    <string name="msg_all_apps_volume">The stream is quiet: the phone\'s media volume for the capture is at %1$d%%. The system check in the settings can raise it.</string>
     <string name="more_mute">Mute phone</string>
-    <string name="more_mute_hint">Standard mode only (All apps is always silent)</string>
-    <string name="hint_upnp">On Sonos speakers: in the Sonos app, UPnP must be on under Account &gt; Privacy &amp; Security &gt; Connection Security (default).</string>
+    <string name="more_mute_hint">While streaming, only the speakers can be heard.</string>
+    <string name="hint_upnp">On Sonos speakers UPnP must be on (it is by default): Sonos app &gt; Account &gt; Privacy &amp; Security &gt; Connection Security.</string>
     <string name="hint_lossless">Lossless (PCM). Audio reaches the speaker a little later: ideal for music, not lip-synced for video.</string>
     <string name="hint_all_apps">All apps: turn on \"Wireless debugging\" in Developer options once and pair. No root needed. After that the app turns it back on by itself, even after a reboot. Developer options must stay on; if Android asks about the Wi-Fi network, tick \"Always allow on this network\".</string>
     <string name="last_report">Last error report</string>
@@ -157,28 +154,24 @@
     <string name="status_waiting_speaker">Waiting for the speaker…</string>
     <string name="now_nothing">Nothing playing</string>
     <string name="now_enable_title">Show title &amp; cover</string>
-    <string name="now_enable_hint">Tap to turn on</string>
     <string name="power_start">Start streaming</string>
     <string name="power_stop">Stop streaming</string>
     <string name="action_search">Search for speakers</string>
     <string name="log_title">Log</string>
-    <string name="log_hint">Available at any time, also without an error. It contains IP addresses, room names and device details.</string>
+    <string name="log_hint">Helps to find a fault. Contains IP addresses, room names and device details.</string>
     <string name="log_share">Share log</string>
     <string name="log_building">Creating log…</string>
     <string name="log_failed">Log failed: %1$s</string>
 
     <!-- The app's equalizer and the room tuning -->
     <string name="off">Off</string>
-    <string name="speaker_eq_title">Speaker tone</string>
     <string name="eq_sub">Sub</string>
     <string name="eq_surround">Surround</string>
     <string name="eq_preset_bright">Bright</string>
     <string name="eq_preset_quiet">Quiet</string>
-    <string name="live_eq_custom">Custom</string>
     <string name="live_eq_on">Equalizer on</string>
     <string name="live_eq_hint">Works on what the phone streams, on every speaker</string>
     <string name="live_eq_draw">Take a knob and drag across the bands</string>
-    <string name="room_title">Room tuning</string>
     <string name="room_none">Not measured yet</string>
     <string name="room_running">Measuring…</string>
     <string name="room_even">Measured · nothing to correct</string>
@@ -232,7 +225,7 @@
     <string name="sleep_hint_live">Stops the stream after this many minutes.</string>
     <string name="sleep_hint_speaker">Stops what the speaker plays after this many minutes.</string>
     <string name="alarm_title">Alarms</string>
-    <string name="alarm_none">None</string>
+    <string name="alarm_none">No alarm set yet</string>
     <string name="alarm_add">Add alarm</string>
     <string name="alarm_edit">Alarm</string>
     <string name="alarm_delete">Delete</string>
@@ -333,7 +326,7 @@
     <string name="settings_home_edit">Customize</string>
     <string name="settings_connection">Connection</string>
     <string name="settings_reserve">Buffer at the speaker</string>
-    <string name="settings_reserve_hint">Bridges short stalls in the Wi-Fi, so the sound does not drop out. The larger it is, the later the sound comes. Applies from the next start.</string>
+    <string name="settings_reserve_hint">Bridges short stalls in the Wi-Fi. The larger, the later the sound comes. Applies from the next start.</string>
     <string name="reserve_short">None</string>
     <string name="reserve_medium">1 s</string>
     <string name="reserve_long">2.5 s</string>
@@ -500,8 +493,8 @@
     <string name="check_speaker_good">%1$s answers in %2$d ms.</string>
     <string name="check_capture">Recording of all apps</string>
     <string name="check_capture_unpaired">Not paired yet. Sunus asks for it at the first start.</string>
-    <string name="check_capture_quiet">The phone\'s media volume is low. In this mode the stream is quiet then, too.</string>
-    <string name="check_capture_good">Paired, and the phone\'s media volume is high enough.</string>
+    <string name="check_capture_quiet">The phone\'s media volume for the capture is at %1$d%%, so the stream is quiet, too. At 100%% the speaker alone decides how loud it is.</string>
+    <string name="check_capture_good">Running, with the media volume of the capture at %1$d%%.</string>
     <string name="check_stream">Running stream</string>
     <string name="check_stream_good">No gaps since it started.</string>
     <string name="check_stream_gaps">%1$d gaps since it started (longest wait %2$d ms), %3$d pieces dropped. If this goes on, share the log from further down.</string>
@@ -549,4 +542,30 @@
     <string name="announce_say">Say it</string>
     <string name="announce_err_speech">The phone\'s speech output could not read this. Is one installed (Android settings: text-to-speech)?</string>
     <string name="room_place_remove_sure">Tap again to remove it with its measurement</string>
+    <string name="msg_speaker_left">%1$s plays something else now. The stream has ended.</string>
+    <string name="msg_speaker_left_for">%1$s plays something else now (%2$s). The stream has ended.</string>
+    <string name="left_radio">Radio</string>
+    <string name="left_music">Music</string>
+    <string name="msg_unreachable">%1$s cannot be reached. Is the Wi-Fi signal strong enough?</string>
+    <string name="msg_no_wifi">The phone is not on a Wi-Fi. The speaker fetches the stream there.</string>
+    <string name="status_no_wifi">No Wi-Fi</string>
+    <string name="empty_no_wifi">The phone is not on a Wi-Fi</string>
+    <string name="empty_no_wifi_hint">Sunus looks for speakers as soon as it is.</string>
+    <string name="check_capture_ready">Paired and ready. Sunus checks the volume of the capture once the stream runs.</string>
+    <string name="more_ip_hint">If the search does not find it: its IP address in your network.</string>
+    <string name="action_search_hint">Looks for every speaker in this Wi-Fi.</string>
+    <string name="action_search_go">Search</string>
+    <string name="speakers_missing">Add a speaker</string>
+    <string name="settings_help">Good to know</string>
+    <string name="now_phone">Sound from the phone</string>
+    <string name="now_hint_start">Start the stream below</string>
+    <string name="now_hint_running">Play something on the phone</string>
+    <string name="now_hint_speaker">Choose a speaker first</string>
+    <string name="now_enable">Turn on</string>
+    <string name="now_offer_away">Do not offer this again</string>
+    <string name="check_all_good">Everything is fine</string>
+    <plurals name="check_open">
+        <item quantity="one">%d thing can be improved</item>
+        <item quantity="other">%d things can be improved</item>
+    </plurals>
 </resources>

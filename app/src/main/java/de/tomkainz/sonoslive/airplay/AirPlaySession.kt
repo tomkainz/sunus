@@ -1,5 +1,6 @@
 package de.tomkainz.sonoslive.airplay
 
+import de.tomkainz.sonoslive.Lan
 import de.tomkainz.sonoslive.AppState
 import de.tomkainz.sonoslive.SpeakerRefused
 import java.io.Closeable
@@ -190,7 +191,7 @@ class AirPlaySession(private val host: String, private val port: Int, val mode: 
         var socket: Socket? = null
         for (attempt in 1..5) {
             try {
-                socket = Socket().apply { connect(InetSocketAddress(host, eventPort), 3000) }
+                socket = Lan.socket(host).apply { connect(InetSocketAddress(host, eventPort), 3000) }
                 break
             } catch (e: IOException) {
                 if (attempt == 5) throw e

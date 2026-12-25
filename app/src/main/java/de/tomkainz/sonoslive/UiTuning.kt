@@ -10,9 +10,7 @@ import androidx.compose.ui.window.Dialog
 import de.tomkainz.sonoslive.sound.TargetCurve
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,10 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,12 +35,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -52,7 +45,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,7 +57,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.tomkainz.sonoslive.sound.Bands
@@ -87,36 +78,10 @@ internal val PRESET_NAMES = mapOf(
     EqPreset.QUIET to R.string.eq_preset_quiet
 )
 
-/** On a page that shows one card, the card is open from the start. */
-internal val LocalCardsOpen = androidx.compose.runtime.staticCompositionLocalOf { false }
-
-/** A card that folds: a line that says what is set, and the controls behind a tap. */
+/** What a page from the menu is about, in one card. The page itself already says what it is. */
 @Composable
-internal fun FoldingCard(
-    title: String, summary: String, glyph: @Composable () -> Unit, content: @Composable () -> Unit
-) {
-    val c = MaterialTheme.colorScheme
-    val startOpen = LocalCardsOpen.current
-    var open by rememberSaveable(title) { mutableStateOf(startOpen) }
-    val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
-    GlassCard(Modifier.fillMaxWidth().animateContentSize(), ROW) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                glyph()
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, color = c.onSurface)
-                    Text(summary, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                ChevronGlyph(Modifier.rotate(turn))
-            }
-            if (open) Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 12.dp)) { content() }
-        }
-    }
+internal fun PageCard(content: @Composable () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth().animateContentSize(), ROW) { Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) { content() } }
 }
 
 /**
@@ -126,12 +91,7 @@ internal fun FoldingCard(
 @Composable
 internal fun LiveEqCard(settings: SoundSettings) {
     val preset = EqPreset.of(settings.bands)
-    val summary = when {
-        !settings.on -> stringResource(R.string.off)
-        preset != null -> stringResource(PRESET_NAMES.getValue(preset))
-        else -> stringResource(R.string.live_eq_custom)
-    }
-    FoldingCard(stringResource(R.string.eq_title), summary, { BandsGlyph() }) {
+    PageCard {
         SwitchRow(stringResource(R.string.live_eq_on), stringResource(R.string.live_eq_hint), settings.on) {
             Sound.update(settings.copy(on = it))
         }
@@ -151,7 +111,7 @@ internal fun LiveEqCard(settings: SoundSettings) {
         val perApp by Sound.perApp.collectAsStateWithLifecycle()
         val appNow by Sound.appNow.collectAsStateWithLifecycle()
         val access by NowPlaying.enabled.collectAsStateWithLifecycle()
-        HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Hairline(Modifier.padding(top = 10.dp, bottom = 4.dp))
         SwitchRow(
             stringResource(R.string.eq_per_app),
             when (val app = appNow) {
@@ -214,7 +174,7 @@ private fun RoomPlaces() {
                     Text(stringResource(R.string.room_place_new_hint), style = MaterialTheme.typography.labelSmall,
                         color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                     OutlinedTextField(
-                        value = name, onValueChange = { name = it.take(24) }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                        value = name, onValueChange = { name = it.take(24) }, singleLine = true, shape = RoundedCornerShape(16.dp).here(), colors = fieldColors(),
                         placeholder = { Text(stringResource(R.string.room_place_name)) }, modifier = Modifier.fillMaxWidth()
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
@@ -319,7 +279,7 @@ private fun BandSliders(bands: List<Double>, enabled: Boolean, onChange: (Int, D
     }
     Row(Modifier.fillMaxWidth()) {
         BAND_LABELS.forEach {
-            Text(it, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp),
+            Text(it, style = MaterialTheme.typography.labelSmall.copy(fontSize = capped(11.sp, 13.dp), letterSpacing = 0.sp),
                 color = c.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f))
         }
     }
@@ -354,11 +314,12 @@ internal fun RoomCard(
         settings.roomOn -> pluralStringResource(R.plurals.room_on, settings.room.size, settings.room.size)
         else -> stringResource(R.string.off)
     }
-    FoldingCard(stringResource(R.string.room_title), summary, { RoomGlyph() }) {
+    PageCard {
         // Once it has begun, only what is to be done now counts.
         val underWay = state is RoomTuning.State.Running || state is RoomTuning.State.GoToSeat
         if (!underWay) {
-            Text(stringResource(R.string.room_intro), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Text(summary, style = MaterialTheme.typography.titleLarge, color = c.onSurface, modifier = Modifier.padding(bottom = 4.dp))
+            Text(stringResource(R.string.room_intro), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
         }
         if (!underWay) RoomPlaces()
@@ -370,7 +331,7 @@ internal fun RoomCard(
                 Sound.update(settings.copy(roomOn = it))
             }
         }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant)
+        Hairline(Modifier.padding(vertical = 12.dp))
         when (state) {
             is RoomTuning.State.Running -> {
                 StepTitle(state.step)

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -14,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Socket
 
 /**
  * Looks at what most often stands behind dropouts and a speaker that will not play: Android
@@ -26,7 +24,7 @@ object SystemCheck {
     enum class Grade { GOOD, WARN, BAD }
 
     /** Where a finding can be put right. */
-    enum class Fix { BATTERY, APP_SETTINGS, WIFI }
+    enum class Fix { BATTERY, APP_SETTINGS, WIFI, VOLUME, PAIR }
 
     data class Item(val grade: Grade, val title: String, val text: String, val fix: Fix? = null)
 
@@ -150,7 +148,7 @@ object SystemCheck {
         val times = (1..3).mapNotNull {
             val started = System.nanoTime()
             val answered = runCatching {
-                if (port != null) Socket().use { it.connect(InetSocketAddress(speaker.ip, port), 1500) }
+                if (port != null) Lan.socket(speaker.ip).use { it.connect(InetSocketAddress(speaker.ip, port), 1500) }
                 else check(InetAddress.getByName(speaker.ip).isReachable(1500))
             }.isSuccess
             if (answered) (System.nanoTime() - started) / 1_000_000 else null
@@ -161,10 +159,14 @@ object SystemCheck {
     private fun capture(context: Context): Item? {
         if (AppState.mode.value != CaptureMode.ALL_APPS) return null
         val title = text(R.string.check_capture)
-        if (!AppState.adbPaired.value) return Item(Grade.WARN, title, text(R.string.check_capture_unpaired))
-        val audio = context.getSystemService(AudioManager::class.java)
-        val low = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 2 < audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        return if (low) Item(Grade.WARN, title, text(R.string.check_capture_quiet)) else Item(Grade.GOOD, title, text(R.string.check_capture_good))
+        if (!AppState.adbPaired.value) return Item(Grade.WARN, title, text(R.string.check_capture_unpaired), Fix.PAIR)
+        // Before that Android would only tell the volume of the phone's own speaker.
+        if (!MediaVolume.counts()) return Item(Grade.GOOD, title, text(R.string.check_capture_ready))
+        val percent = MediaVolume.percent(context)
+        // Some phones say 0 all through a stream that can be heard.
+        if (percent == 0) return Item(Grade.GOOD, title, text(R.string.check_capture_ready))
+        return if (MediaVolume.low(percent)) Item(Grade.WARN, title, text(R.string.check_capture_quiet, percent), Fix.VOLUME)
+        else Item(Grade.GOOD, title, text(R.string.check_capture_good, percent))
     }
 
     /** How the running stream has done so far. */
@@ -178,9 +180,19 @@ object SystemCheck {
 
     // ---- Putting it right -------------------------------------------------
 
-    fun open(context: Context, fix: Fix) {
+    /** True: something opens over the app, and the user comes back from it. False: done at once. */
+    fun open(context: Context, fix: Fix): Boolean {
         val pkg = Uri.parse("package:${context.packageName}")
         val tries = when (fix) {
+            Fix.VOLUME -> {
+                MediaVolume.full(context)
+                run(context)
+                return false
+            }
+            Fix.PAIR -> {
+                AppState.requestPairing.value = true
+                return false
+            }
             // Android's own question first; on phones without it, the list of all apps.
             Fix.BATTERY -> listOf(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg),
@@ -191,9 +203,10 @@ object SystemCheck {
             Fix.WIFI -> listOf(Intent(Settings.Panel.ACTION_WIFI), Intent(Settings.ACTION_WIFI_SETTINGS))
         }
         for (intent in tries) {
-            if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+            if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return true
         }
         AppState.log("System check: no settings page for $fix")
+        return false
     }
 
     private const val WEAK_DBM = -72

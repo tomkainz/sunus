@@ -22,6 +22,7 @@ class App : Application() {
         AppLog.init(filesDir)
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()
         AppLog.append("---- App start $version, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL} ----")
+        Lan.init(this)
         AppState.init(this)
         Sound.init(this)
         Shortcuts.init(this)

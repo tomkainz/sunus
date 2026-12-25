@@ -1,5 +1,9 @@
 package de.tomkainz.sonoslive
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
@@ -30,8 +34,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,7 +42,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -269,28 +271,31 @@ internal fun VolumeControls(volume: Int, muted: Boolean, onSetVolume: (Int) -> U
     }
 }
 
+/** The place of the volume until the speaker has said it: empty, but there, so that nothing jumps when it comes. */
+@Composable
+internal fun VolumePending(modifier: Modifier = Modifier) {
+    val glass = LocalGlass.current
+    val c = MaterialTheme.colorScheme
+    Row(modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { VolumeGlyph(muted = false) }
+        Box(Modifier.weight(1f).height(BAR).clip(CircleShape.here()).background(glass.track))
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Symbol(Sign.LOUD, c.onSurfaceVariant, 22.dp) }
+    }
+}
+
 /** Pages that belong together, side by side under one name. */
 @Composable
 internal fun PageTabs(tabs: List<Pair<Page, Int>>, page: Page, modifier: Modifier = Modifier, onGo: (Page) -> Unit) {
     if (tabs.size < 2) return
-    Row(
-        modifier.padding(top = 4.dp, bottom = 14.dp).sideways(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        tabs.forEach { (to, name) -> TextPill(stringResource(name), page == to) { onGo(to) } }
-    }
+    Segments(tabs, tabs.firstOrNull { it.first == page }, { stringResource(it.second) }, modifier.padding(top = 4.dp, bottom = 16.dp), role = Role.Tab) { onGo(it.first) }
 }
 
 /** A setting with its name, a word about it, and something to choose or press on the right. */
 @Composable
 internal fun ActionRow(title: String, hint: String, action: @Composable () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
-            Text(hint, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(8.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RowText(title, hint, Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
         action()
     }
 }

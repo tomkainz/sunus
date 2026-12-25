@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
@@ -78,7 +77,7 @@ object SpeakerImages {
     }
 
     private fun fetch(url: String): ByteArray {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val connection = Lan.open(url).apply {
             connectTimeout = 3000
             readTimeout = 3000
         }
