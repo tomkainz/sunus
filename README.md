@@ -169,8 +169,6 @@ If something does not work on your phone or speaker, please open an issue; the l
 | Play:1 (S2) | 17 | Works, used by the author |
 | Arc Ultra, One SL | 16 | The stream did not start on 1.0 Beta ([#1](https://github.com/tomkainz/sunus/issues/1)). 1.5 Beta has a fix that no user has confirmed yet |
 
-[BitChord](https://github.com/kushagrasinghx/BitChord) 1.9 was captured in both modes in the emulator, with its sound showing up in the stream and stopping when paused. Now playing also shows and controls it. This has not been tried on a real speaker.
-
 Tried it on another speaker or phone? Please open an issue, whether it worked or not.
 
 ## Latency
